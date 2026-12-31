@@ -15,18 +15,40 @@ from deeperrag.providers.chat import (
     OfflineTestChatModel,
     OpenAICompatibleChatModel,
 )
-from deeperrag.providers.embeddings import DeterministicTestEmbedder, FastEmbedEmbedder
+from deeperrag.providers.embeddings import (
+    DeterministicTestEmbedder,
+    FastEmbedEmbedder,
+    OpenAICompatibleEmbedder,
+    VoyageEmbedder,
+)
 from deeperrag.providers.reranker import FastEmbedReranker, LexicalOverlapReranker
 from deeperrag.tokens import TokenCounter
 
 
 def build_embedder(config: AppConfig) -> Embedder:
-    if config.embeddings.provider == "test_deterministic":
+    emb = config.embeddings
+    if emb.provider == "test_deterministic":
         return DeterministicTestEmbedder()
+    if emb.provider == "openai_compatible":
+        return OpenAICompatibleEmbedder(
+            model_name=emb.model_name,
+            base_url=emb.base_url or "https://api.openai.com/v1",
+            api_key_env=emb.api_key_env or "OPENAI_API_KEY",
+            batch_size=emb.batch_size,
+            timeout_seconds=emb.timeout_seconds,
+        )
+    if emb.provider == "voyage":
+        return VoyageEmbedder(
+            model_name=emb.model_name,
+            base_url=emb.base_url or "https://api.voyageai.com/v1",
+            api_key_env=emb.api_key_env or "VOYAGE_API_KEY",
+            batch_size=emb.batch_size,
+            timeout_seconds=emb.timeout_seconds,
+        )
     return FastEmbedEmbedder(
-        model_name=config.embeddings.model_name,
-        cache_dir=config.embeddings.cache_dir,
-        batch_size=config.embeddings.batch_size,
+        model_name=emb.model_name,
+        cache_dir=emb.cache_dir,
+        batch_size=emb.batch_size,
     )
 
 
@@ -74,8 +96,10 @@ __all__ = [
     "LexicalOverlapReranker",
     "OfflineTestChatModel",
     "OpenAICompatibleChatModel",
+    "OpenAICompatibleEmbedder",
     "Reranker",
     "TokenOverflowError",
+    "VoyageEmbedder",
     "build_chat_model",
     "build_embedder",
     "build_reranker",

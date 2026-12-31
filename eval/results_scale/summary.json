@@ -1,0 +1,142 @@
+[
+  {
+    "n_vectors": 10000,
+    "dim": 384,
+    "backend": "numpy_float32",
+    "build_s": 0.0,
+    "memory_mb": 14.65,
+    "recall_at_10": 1.0,
+    "p50_ms": 0.2,
+    "p95_ms": 0.25,
+    "scoped_p95_ms": 0.24,
+    "mean_top1_cos": 0.803
+  },
+  {
+    "backend": "int8_quantized",
+    "memory_mb": 3.7,
+    "recall_at_10": 0.992,
+    "p50_ms": 3.98,
+    "p95_ms": 4.62,
+    "scoped_p95_ms": 0.21,
+    "n_vectors": 10000,
+    "dim": 384,
+    "build_s": 0.01
+  },
+  {
+    "backend": "usearch_hnsw_f16",
+    "memory_mb": 19.83,
+    "recall_at_10": 1.0,
+    "p50_ms": 0.2,
+    "p95_ms": 0.28,
+    "scoped_p95_ms": 0.24,
+    "n_vectors": 10000,
+    "dim": 384,
+    "build_s": 0.25,
+    "hnsw_graph_mb": 16.13
+  },
+  {
+    "n_vectors": 100000,
+    "dim": 384,
+    "backend": "numpy_float32",
+    "build_s": 0.0,
+    "memory_mb": 146.48,
+    "recall_at_10": 1.0,
+    "p50_ms": 3.02,
+    "p95_ms": 3.29,
+    "scoped_p95_ms": 0.28,
+    "mean_top1_cos": 0.799
+  },
+  {
+    "backend": "int8_quantized",
+    "memory_mb": 37.0,
+    "recall_at_10": 0.992,
+    "p50_ms": 45.79,
+    "p95_ms": 49.05,
+    "scoped_p95_ms": 0.21,
+    "n_vectors": 100000,
+    "dim": 384,
+    "build_s": 0.11
+  },
+  {
+    "backend": "usearch_hnsw_f16",
+    "memory_mb": 182.0,
+    "recall_at_10": 1.0,
+    "p50_ms": 0.32,
+    "p95_ms": 0.41,
+    "scoped_p95_ms": 0.28,
+    "n_vectors": 100000,
+    "dim": 384,
+    "build_s": 3.16,
+    "hnsw_graph_mb": 145.0
+  },
+  {
+    "n_vectors": 500000,
+    "dim": 384,
+    "backend": "numpy_float32",
+    "build_s": 0.0,
+    "memory_mb": 732.42,
+    "recall_at_10": 1.0,
+    "p50_ms": 14.42,
+    "p95_ms": 16.72,
+    "scoped_p95_ms": 0.26,
+    "mean_top1_cos": 0.797
+  },
+  {
+    "backend": "int8_quantized",
+    "memory_mb": 185.01,
+    "recall_at_10": 0.984,
+    "p50_ms": 261.01,
+    "p95_ms": 274.17,
+    "scoped_p95_ms": 0.24,
+    "n_vectors": 500000,
+    "dim": 384,
+    "build_s": 0.56
+  },
+  {
+    "backend": "usearch_hnsw_f16",
+    "memory_mb": 813.01,
+    "recall_at_10": 0.996,
+    "p50_ms": 0.64,
+    "p95_ms": 1.19,
+    "scoped_p95_ms": 0.52,
+    "n_vectors": 500000,
+    "dim": 384,
+    "build_s": 25.82,
+    "hnsw_graph_mb": 628.0
+  },
+  {
+    "n_vectors": 1000000,
+    "dim": 384,
+    "backend": "numpy_float32",
+    "build_s": 0.0,
+    "memory_mb": 1464.84,
+    "recall_at_10": 1.0,
+    "p50_ms": 33.82,
+    "p95_ms": 38.87,
+    "scoped_p95_ms": 0.25,
+    "mean_top1_cos": 0.8
+  },
+  {
+    "backend": "int8_quantized",
+    "memory_mb": 370.03,
+    "recall_at_10": 0.972,
+    "p50_ms": 502.94,
+    "p95_ms": 551.76,
+    "scoped_p95_ms": 0.27,
+    "n_vectors": 1000000,
+    "dim": 384,
+    "build_s": 1.07
+  },
+  {
+    "backend": "usearch_hnsw_f16",
+    "memory_mb": 1642.03,
+    "recall_at_10": 0.808,
+    "p50_ms": 0.64,
+    "p95_ms": 1.27,
+    "scoped_p95_ms": 0.28,
+    "n_vectors": 1000000,
+    "dim": 384,
+    "build_s": 56.84,
+    "hnsw_graph_mb": 1272.0
+  }
+]

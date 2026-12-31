@@ -33,6 +33,8 @@ ALL_MODES: tuple[QueryMode, ...] = (
 class StorageConfig(BaseModel):
     db_path: str = "./.rag/index.sqlite3"
     sqlite_journal_mode: Literal["AUTO", "WAL", "DELETE"] = "AUTO"
+    vector_backend: Literal["auto", "numpy", "int8", "usearch"] = "auto"
+    ann_threshold: int = 50_000
 
 
 class ChunkingConfig(BaseModel):
@@ -55,8 +57,11 @@ class ChunkingConfig(BaseModel):
 
 
 class EmbeddingsConfig(BaseModel):
-    provider: Literal["fastembed", "test_deterministic"] = "fastembed"
+    provider: Literal["fastembed", "openai_compatible", "voyage", "test_deterministic"] = "fastembed"
     model_name: str = "BAAI/bge-small-en-v1.5"
+    base_url: str | None = None
+    api_key_env: str | None = None
+    timeout_seconds: float = 45.0
     cache_dir: str = "~/.cache/deeperrag/models"
     batch_size: int = 32
     query_cache_size: int = 256
@@ -180,6 +185,30 @@ def default_pricing_table() -> dict[str, ModelPricing]:
         "BAAI/bge-small-en-v1.5": ModelPricing(
             input_per_1m=0.0, cached_input_per_1m=0.0, output_per_1m=0.0
         ),
+        "BAAI/bge-base-en-v1.5": ModelPricing(
+            input_per_1m=0.0, cached_input_per_1m=0.0, output_per_1m=0.0
+        ),
+        "BAAI/bge-large-en-v1.5": ModelPricing(
+            input_per_1m=0.0, cached_input_per_1m=0.0, output_per_1m=0.0
+        ),
+        "BAAI/bge-m3": ModelPricing(
+            input_per_1m=0.0, cached_input_per_1m=0.0, output_per_1m=0.0
+        ),
+        "voyage-finance-2": ModelPricing(
+            input_per_1m=0.12, cached_input_per_1m=0.12, output_per_1m=0.0
+        ),
+        "voyage-3.5": ModelPricing(
+            input_per_1m=0.06, cached_input_per_1m=0.06, output_per_1m=0.0
+        ),
+        "voyage-3.5-lite": ModelPricing(
+            input_per_1m=0.02, cached_input_per_1m=0.02, output_per_1m=0.0
+        ),
+        "text-embedding-3-small": ModelPricing(
+            input_per_1m=0.02, cached_input_per_1m=0.02, output_per_1m=0.0
+        ),
+        "text-embedding-3-large": ModelPricing(
+            input_per_1m=0.13, cached_input_per_1m=0.13, output_per_1m=0.0
+        ),
         "offline-test": ModelPricing(
             input_per_1m=0.0, cached_input_per_1m=0.0, output_per_1m=0.0
         ),
@@ -243,4 +272,16 @@ def load_config(path: str | Path | None = None) -> AppConfig:
         cfg.models.planner_model = env_planner
     if env_key_var := os.environ.get("RAG_LLM_API_KEY_ENV"):
         cfg.models.api_key_env = env_key_var
+    if env_emb_provider := os.environ.get("RAG_EMBED_PROVIDER"):
+        if env_emb_provider in ("fastembed", "openai_compatible", "voyage", "test_deterministic"):
+            cfg.embeddings.provider = env_emb_provider  # type: ignore[assignment]
+    if env_emb_model := os.environ.get("RAG_EMBED_MODEL"):
+        cfg.embeddings.model_name = env_emb_model
+    if env_emb_base := os.environ.get("RAG_EMBED_BASE_URL"):
+        cfg.embeddings.base_url = env_emb_base
+    if env_emb_key := os.environ.get("RAG_EMBED_API_KEY_ENV"):
+        cfg.embeddings.api_key_env = env_emb_key
+    if env_vec_backend := os.environ.get("RAG_VECTOR_BACKEND"):
+        if env_vec_backend in ("auto", "numpy", "int8", "usearch"):
+            cfg.storage.vector_backend = env_vec_backend  # type: ignore[assignment]
     return cfg

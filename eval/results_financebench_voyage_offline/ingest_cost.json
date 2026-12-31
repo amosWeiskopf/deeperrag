@@ -1,0 +1,8 @@
+{
+  "embed_model": "voyage-finance-2",
+  "documents": 20,
+  "nodes": 15415,
+  "ingest_seconds": 903.26,
+  "voyage_tokens": 4399319,
+  "voyage_usd": 0.527918
+}

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import concurrent.futures
 import json
 import re
@@ -95,6 +96,13 @@ def _resolve_physical_page(pdf_path: Path, ev_page_num: int, ev_text: str) -> in
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Download the 20-PDF FinanceBench SEC subset.")
+    parser.add_argument(
+        "--overwrite-eval",
+        action="store_true",
+        help="Regenerate eval/financebench_20_*.jsonl (disabled by default so curated repo files stay intact).",
+    )
+    args = parser.parse_args()
     repo_root = Path(__file__).resolve().parent.parent
     fb_dir = repo_root / ".rag" / "financebench"
     pdf_dir = fb_dir / "pdfs"
@@ -163,6 +171,11 @@ def main() -> None:
         )
 
     out_all = repo_root / "eval" / "financebench_20_all.jsonl"
+    out_live = repo_root / "eval" / "financebench_20_live30.jsonl"
+    if not args.overwrite_eval and out_all.exists() and out_live.exists():
+        print(f"Preserving existing curated {out_all.name} and {out_live.name} (pass --overwrite-eval to regenerate).")
+        return
+
     with out_all.open("w", encoding="utf-8") as fh:
         for item in converted:
             fh.write(json.dumps(item) + "\n")
@@ -186,7 +199,6 @@ def main() -> None:
                 picked.append(it)
         live_30.extend(picked)
 
-    out_live = repo_root / "eval" / "financebench_20_live30.jsonl"
     with out_live.open("w", encoding="utf-8") as fh:
         for item in live_30:
             fh.write(json.dumps(item) + "\n")

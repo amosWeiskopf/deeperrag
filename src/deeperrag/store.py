@@ -57,103 +57,14 @@ class IndexCompatibilityError(RuntimeError):
     """Raised when the stored index metadata conflicts with the active embedder/tokenizer."""
 
 
-class VectorIndex(Protocol):
-    @property
-    def dim(self) -> int: ...
-
-    def count(self) -> int: ...
-
-    def memory_bytes(self) -> int: ...
-
-    def search(
-        self,
-        query_vec: np.ndarray,
-        allowed_doc_ids: set[str] | None,
-        allowed_node_types: set[str] | None,
-        top_k: int,
-    ) -> list[tuple[str, float]]: ...
-
-
-class NumpyVectorIndex:
-    """In-memory contiguous float32 exact cosine index backed by SQLite blobs."""
-
-    def __init__(self) -> None:
-        self._dim: int = 0
-        self._generation: int = -1
-        self._matrix: np.ndarray = np.zeros((0, 0), dtype=np.float32)
-        self._node_ids: list[str] = []
-        self._doc_ids: list[str] = []
-        self._node_types: list[str] = []
-
-    @property
-    def dim(self) -> int:
-        return self._dim
-
-    @property
-    def generation(self) -> int:
-        return self._generation
-
-    def count(self) -> int:
-        return len(self._node_ids)
-
-    def memory_bytes(self) -> int:
-        return int(self._matrix.nbytes)
-
-    def load(
-        self,
-        generation: int,
-        dim: int,
-        rows: Sequence[tuple[str, str, str, bytes]],
-    ) -> None:
-        self._generation = generation
-        self._dim = dim
-        self._node_ids = [r[0] for r in rows]
-        self._doc_ids = [r[1] for r in rows]
-        self._node_types = [r[2] for r in rows]
-        if not rows or dim <= 0:
-            self._matrix = np.zeros((0, max(0, dim)), dtype=np.float32)
-            return
-        vecs = [np.frombuffer(r[3], dtype=np.float32) for r in rows]
-        self._matrix = np.ascontiguousarray(np.vstack(vecs), dtype=np.float32)
-
-    def search(
-        self,
-        query_vec: np.ndarray,
-        allowed_doc_ids: set[str] | None,
-        allowed_node_types: set[str] | None,
-        top_k: int,
-    ) -> list[tuple[str, float]]:
-        if top_k <= 0 or len(self._node_ids) == 0:
-            return []
-        if allowed_doc_ids is not None and len(allowed_doc_ids) == 0:
-            return []
-
-        q = np.asarray(query_vec, dtype=np.float32).reshape(-1)
-        if q.shape[0] != self._dim:
-            raise IndexCompatibilityError(
-                f"Query vector dim {q.shape[0]} does not match index dim {self._dim}."
-            )
-
-        if allowed_doc_ids is None and allowed_node_types is None:
-            indices = np.arange(len(self._node_ids), dtype=np.int64)
-            sub = self._matrix
-        else:
-            keep = [
-                i
-                for i in range(len(self._node_ids))
-                if (allowed_doc_ids is None or self._doc_ids[i] in allowed_doc_ids)
-                and (allowed_node_types is None or self._node_types[i] in allowed_node_types)
-            ]
-            if not keep:
-                return []
-            indices = np.asarray(keep, dtype=np.int64)
-            sub = self._matrix[indices]
-
-        scores = sub @ q
-        # Deterministic ordering: descending score, ascending node_id
-        pairs = [(self._node_ids[int(indices[i])], float(scores[i])) for i in range(len(indices))]
-        pairs.sort(key=lambda item: (-item[1], item[0]))
-        return pairs[:top_k]
+from deeperrag.vector_index import (
+    Int8QuantizedVectorIndex,
+    NumpyVectorIndex,
+    USearchHnswVectorIndex,
+    VectorIndex,
+    VectorIndexDimensionError,
+    build_vector_index,
+)
 
 
 def sanitize_fts_query(raw_query: str) -> str:
@@ -191,7 +102,7 @@ class IndexStore:
         self._conn.execute(f"PRAGMA journal_mode={self._journal_mode};")
         self._conn.execute("PRAGMA synchronous=NORMAL;")
         self._conn.execute("PRAGMA foreign_keys=ON;")
-        self._vector_index = NumpyVectorIndex()
+        self._vector_index: VectorIndex = NumpyVectorIndex()
         self._init_schema()
 
     def close(self) -> None:
@@ -719,7 +630,7 @@ class IndexStore:
             self._bump_generation()
         return True
 
-    def ensure_vectors_loaded(self) -> NumpyVectorIndex:
+    def ensure_vectors_loaded(self) -> VectorIndex:
         meta = self.get_meta()
         gen = int(meta.get("generation", "0"))
         if self._vector_index.generation == gen:
@@ -732,6 +643,12 @@ class IndexStore:
             (str(r["node_id"]), str(r["doc_id"]), str(r["node_type"]), bytes(r["vec"]))
             for r in rows
         ]
+        self._vector_index = build_vector_index(
+            backend=self.config.storage.vector_backend,
+            node_count=len(raw_rows),
+            ann_threshold=self.config.storage.ann_threshold,
+            sidecar_base_path=self.db_path,
+        )
         self._vector_index.load(gen, dim, raw_rows)
         return self._vector_index
 
@@ -761,7 +678,10 @@ class IndexStore:
     ) -> list[tuple[str, float]]:
         vidx = self.ensure_vectors_loaded()
         allowed = self.resolve_allowed_doc_ids(scope)
-        return vidx.search(query_vec, allowed, node_types, top_k)
+        try:
+            return vidx.search(query_vec, allowed, node_types, top_k)
+        except VectorIndexDimensionError as exc:
+            raise IndexCompatibilityError(str(exc)) from exc
 
     def search_bm25_nodes(
         self,
