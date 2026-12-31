@@ -1,0 +1,15 @@
+.venv/
+.rag/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+eval/results_dev/
+eval/results_live/
+.env
+*.env

@@ -1,0 +1,1145 @@
+"""Transactional SQLite + multi-column weighted FTS5 + exact NumPy vector storage."""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import time
+from pathlib import Path
+from typing import Any, Protocol, Sequence
+
+import numpy as np
+
+from deeperrag.config import AppConfig, resolve_sqlite_journal_mode
+from deeperrag.models import (
+    DefinitionRecord,
+    DocumentRecord,
+    EvidenceSpan,
+    LinkRecord,
+    NodeMeta,
+    ScopeFilter,
+    SpanRecord,
+    TreeNode,
+)
+
+SCHEMA_VERSION = "1"
+_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_FTS_OPERATORS = {"and", "or", "not", "near"}
+
+
+class IndexCompatibilityError(RuntimeError):
+    """Raised when the stored index metadata conflicts with the active embedder/tokenizer."""
+
+
+class VectorIndex(Protocol):
+    @property
+    def dim(self) -> int: ...
+
+    def count(self) -> int: ...
+
+    def memory_bytes(self) -> int: ...
+
+    def search(
+        self,
+        query_vec: np.ndarray,
+        allowed_doc_ids: set[str] | None,
+        allowed_node_types: set[str] | None,
+        top_k: int,
+    ) -> list[tuple[str, float]]: ...
+
+
+class NumpyVectorIndex:
+    """In-memory contiguous float32 exact cosine index backed by SQLite blobs."""
+
+    def __init__(self) -> None:
+        self._dim: int = 0
+        self._generation: int = -1
+        self._matrix: np.ndarray = np.zeros((0, 0), dtype=np.float32)
+        self._node_ids: list[str] = []
+        self._doc_ids: list[str] = []
+        self._node_types: list[str] = []
+
+    @property
+    def dim(self) -> int:
+        return self._dim
+
+    @property
+    def generation(self) -> int:
+        return self._generation
+
+    def count(self) -> int:
+        return len(self._node_ids)
+
+    def memory_bytes(self) -> int:
+        return int(self._matrix.nbytes)
+
+    def load(
+        self,
+        generation: int,
+        dim: int,
+        rows: Sequence[tuple[str, str, str, bytes]],
+    ) -> None:
+        self._generation = generation
+        self._dim = dim
+        self._node_ids = [r[0] for r in rows]
+        self._doc_ids = [r[1] for r in rows]
+        self._node_types = [r[2] for r in rows]
+        if not rows or dim <= 0:
+            self._matrix = np.zeros((0, max(0, dim)), dtype=np.float32)
+            return
+        vecs = [np.frombuffer(r[3], dtype=np.float32) for r in rows]
+        self._matrix = np.ascontiguousarray(np.vstack(vecs), dtype=np.float32)
+
+    def search(
+        self,
+        query_vec: np.ndarray,
+        allowed_doc_ids: set[str] | None,
+        allowed_node_types: set[str] | None,
+        top_k: int,
+    ) -> list[tuple[str, float]]:
+        if top_k <= 0 or len(self._node_ids) == 0:
+            return []
+        if allowed_doc_ids is not None and len(allowed_doc_ids) == 0:
+            return []
+
+        q = np.asarray(query_vec, dtype=np.float32).reshape(-1)
+        if q.shape[0] != self._dim:
+            raise IndexCompatibilityError(
+                f"Query vector dim {q.shape[0]} does not match index dim {self._dim}."
+            )
+
+        if allowed_doc_ids is None and allowed_node_types is None:
+            indices = np.arange(len(self._node_ids), dtype=np.int64)
+            sub = self._matrix
+        else:
+            keep = [
+                i
+                for i in range(len(self._node_ids))
+                if (allowed_doc_ids is None or self._doc_ids[i] in allowed_doc_ids)
+                and (allowed_node_types is None or self._node_types[i] in allowed_node_types)
+            ]
+            if not keep:
+                return []
+            indices = np.asarray(keep, dtype=np.int64)
+            sub = self._matrix[indices]
+
+        scores = sub @ q
+        # Deterministic ordering: descending score, ascending node_id
+        pairs = [(self._node_ids[int(indices[i])], float(scores[i])) for i in range(len(indices))]
+        pairs.sort(key=lambda item: (-item[1], item[0]))
+        return pairs[:top_k]
+
+
+def sanitize_fts_query(raw_query: str) -> str:
+    tokens = _FTS_TOKEN_RE.findall(raw_query.lower())
+    seen: set[str] = set()
+    cleaned: list[str] = []
+    for tok in tokens:
+        if tok in _FTS_OPERATORS or tok in seen:
+            continue
+        seen.add(tok)
+        cleaned.append(f'"{tok}"')
+    if not cleaned:
+        return ""
+    return " OR ".join(cleaned[:32])
+
+
+class IndexStore:
+    """Single-file SQLite store with transactional vectors, links, definitions, and weighted FTS5."""
+
+    def __init__(self, db_path: str | Path, config: AppConfig) -> None:
+        self.db_path = Path(db_path).expanduser()
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.config = config
+        self._journal_mode = resolve_sqlite_journal_mode(
+            self.db_path, config.storage.sqlite_journal_mode
+        )
+        self._conn = sqlite3.connect(str(self.db_path))
+        self._conn.row_factory = sqlite3.Row
+        self._conn.execute(f"PRAGMA journal_mode={self._journal_mode};")
+        self._conn.execute("PRAGMA synchronous=NORMAL;")
+        self._conn.execute("PRAGMA foreign_keys=ON;")
+        self._vector_index = NumpyVectorIndex()
+        self._init_schema()
+
+    def close(self) -> None:
+        self._conn.close()
+
+    def _init_schema(self) -> None:
+        with self._conn:
+            self._conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS meta (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS documents (
+                    doc_id TEXT PRIMARY KEY,
+                    source_path TEXT NOT NULL UNIQUE,
+                    title TEXT NOT NULL,
+                    file_type TEXT NOT NULL,
+                    content_hash TEXT NOT NULL,
+                    revision INTEGER NOT NULL,
+                    doc_version TEXT,
+                    effective_date TEXT,
+                    tags_json TEXT NOT NULL,
+                    page_count INTEGER NOT NULL,
+                    flagged_pages_json TEXT NOT NULL,
+                    extraction_warnings_json TEXT NOT NULL,
+                    ingested_at REAL NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS nodes (
+                    fts_rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+                    node_id TEXT NOT NULL UNIQUE,
+                    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL,
+                    node_type TEXT NOT NULL,
+                    title TEXT NOT NULL,
+                    heading_path TEXT NOT NULL,
+                    parent_id TEXT,
+                    order_index INTEGER NOT NULL,
+                    start_locator TEXT NOT NULL,
+                    end_locator TEXT NOT NULL,
+                    start_page INTEGER,
+                    end_page INTEGER,
+                    start_line INTEGER,
+                    end_line INTEGER,
+                    printed_page TEXT,
+                    summary TEXT NOT NULL,
+                    search_text TEXT NOT NULL,
+                    entity_tags TEXT NOT NULL,
+                    token_count INTEGER NOT NULL,
+                    extraction_flags_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_nodes_doc ON nodes(doc_id);
+                CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id);
+                CREATE INDEX IF NOT EXISTS idx_nodes_type ON nodes(node_type);
+
+                CREATE TABLE IF NOT EXISTS spans (
+                    span_id TEXT PRIMARY KEY,
+                    node_id TEXT NOT NULL REFERENCES nodes(node_id) ON DELETE CASCADE,
+                    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL,
+                    original_text TEXT NOT NULL,
+                    locator TEXT NOT NULL,
+                    start_page INTEGER,
+                    end_page INTEGER,
+                    start_line INTEGER,
+                    end_line INTEGER,
+                    token_count INTEGER NOT NULL,
+                    is_table INTEGER NOT NULL,
+                    table_id TEXT,
+                    table_meta_json TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_spans_node ON spans(node_id);
+                CREATE INDEX IF NOT EXISTS idx_spans_doc ON spans(doc_id);
+                CREATE INDEX IF NOT EXISTS idx_spans_table ON spans(table_id);
+
+                CREATE TABLE IF NOT EXISTS links (
+                    link_id TEXT PRIMARY KEY,
+                    source_node_id TEXT NOT NULL REFERENCES nodes(node_id) ON DELETE CASCADE,
+                    target_node_id TEXT,
+                    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL,
+                    link_type TEXT NOT NULL,
+                    raw_target TEXT NOT NULL,
+                    context_clause TEXT NOT NULL,
+                    resolved INTEGER NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_links_source ON links(source_node_id);
+                CREATE INDEX IF NOT EXISTS idx_links_target ON links(target_node_id);
+                CREATE INDEX IF NOT EXISTS idx_links_doc ON links(doc_id);
+
+                CREATE TABLE IF NOT EXISTS definitions (
+                    def_id TEXT PRIMARY KEY,
+                    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    revision INTEGER NOT NULL,
+                    term TEXT NOT NULL,
+                    normalized_term TEXT NOT NULL,
+                    node_id TEXT NOT NULL REFERENCES nodes(node_id) ON DELETE CASCADE,
+                    span_id TEXT NOT NULL REFERENCES spans(span_id) ON DELETE CASCADE,
+                    definition_text TEXT NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_defs_norm ON definitions(normalized_term);
+                CREATE INDEX IF NOT EXISTS idx_defs_doc ON definitions(doc_id);
+
+                CREATE TABLE IF NOT EXISTS vectors (
+                    node_id TEXT PRIMARY KEY REFERENCES nodes(node_id) ON DELETE CASCADE,
+                    doc_id TEXT NOT NULL REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    node_type TEXT NOT NULL,
+                    dim INTEGER NOT NULL,
+                    vec BLOB NOT NULL
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_vectors_doc ON vectors(doc_id);
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS nodes_fts USING fts5(
+                    title,
+                    heading_path,
+                    entity_tags,
+                    body,
+                    tokenize='porter unicode61'
+                );
+                """
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+                (SCHEMA_VERSION,),
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO meta(key, value) VALUES ('generation', '0')"
+            )
+
+    def reset(self) -> None:
+        with self._conn:
+            self._conn.execute("DELETE FROM nodes_fts")
+            self._conn.execute("DELETE FROM vectors")
+            self._conn.execute("DELETE FROM definitions")
+            self._conn.execute("DELETE FROM links")
+            self._conn.execute("DELETE FROM spans")
+            self._conn.execute("DELETE FROM nodes")
+            self._conn.execute("DELETE FROM documents")
+            self._conn.execute("DELETE FROM meta")
+            self._conn.execute(
+                "INSERT INTO meta(key, value) VALUES ('schema_version', ?)", (SCHEMA_VERSION,)
+            )
+            self._conn.execute("INSERT INTO meta(key, value) VALUES ('generation', '1')")
+        self._vector_index = NumpyVectorIndex()
+
+    def get_meta(self) -> dict[str, str]:
+        rows = self._conn.execute("SELECT key, value FROM meta").fetchall()
+        return {str(r["key"]): str(r["value"]) for r in rows}
+
+    def _bump_generation(self) -> int:
+        meta = self.get_meta()
+        gen = int(meta.get("generation", "0")) + 1
+        self._conn.execute(
+            "INSERT OR REPLACE INTO meta(key, value) VALUES ('generation', ?)", (str(gen),)
+        )
+        return gen
+
+    def ensure_compatibility(
+        self,
+        embedding_model: str,
+        embedding_dim: int,
+        tokenizer_id: str,
+        write_if_empty: bool = False,
+    ) -> None:
+        meta = self.get_meta()
+        doc_count = int(self._conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0])
+        if meta.get("schema_version") != SCHEMA_VERSION:
+            raise IndexCompatibilityError(
+                f"Index schema_version '{meta.get('schema_version')}' != '{SCHEMA_VERSION}'. Run with --rebuild."
+            )
+        if doc_count == 0 and "embedding_model" not in meta:
+            if write_if_empty:
+                with self._conn:
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO meta(key, value) VALUES ('embedding_model', ?)",
+                        (embedding_model,),
+                    )
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO meta(key, value) VALUES ('embedding_dim', ?)",
+                        (str(embedding_dim),),
+                    )
+                    self._conn.execute(
+                        "INSERT OR REPLACE INTO meta(key, value) VALUES ('tokenizer_id', ?)",
+                        (tokenizer_id,),
+                    )
+            return
+
+        stored_model = meta.get("embedding_model")
+        stored_dim = meta.get("embedding_dim")
+        stored_tok = meta.get("tokenizer_id")
+        if stored_model and stored_model != embedding_model:
+            raise IndexCompatibilityError(
+                f"Index embedding_model '{stored_model}' != '{embedding_model}'. Run with --rebuild."
+            )
+        if stored_dim and int(stored_dim) != embedding_dim:
+            raise IndexCompatibilityError(
+                f"Index embedding_dim '{stored_dim}' != '{embedding_dim}'. Run with --rebuild."
+            )
+        if stored_tok and stored_tok != tokenizer_id:
+            raise IndexCompatibilityError(
+                f"Index tokenizer_id '{stored_tok}' != '{tokenizer_id}'. Run with --rebuild."
+            )
+
+    def get_document_by_path(self, source_path: str) -> DocumentRecord | None:
+        row = self._conn.execute(
+            "SELECT * FROM documents WHERE source_path = ?", (source_path,)
+        ).fetchone()
+        return self._row_to_document(row) if row else None
+
+    def get_document_by_id(self, doc_id: str) -> DocumentRecord | None:
+        row = self._conn.execute("SELECT * FROM documents WHERE doc_id = ?", (doc_id,)).fetchone()
+        return self._row_to_document(row) if row else None
+
+    def list_documents(self) -> list[DocumentRecord]:
+        rows = self._conn.execute("SELECT * FROM documents ORDER BY source_path ASC").fetchall()
+        return [self._row_to_document(r) for r in rows]
+
+    def _row_to_document(self, row: sqlite3.Row) -> DocumentRecord:
+        return DocumentRecord(
+            doc_id=str(row["doc_id"]),
+            source_path=str(row["source_path"]),
+            title=str(row["title"]),
+            file_type=row["file_type"],
+            content_hash=str(row["content_hash"]),
+            revision=int(row["revision"]),
+            doc_version=row["doc_version"],
+            effective_date=row["effective_date"],
+            tags=json.loads(row["tags_json"]),
+            page_count=int(row["page_count"]),
+            flagged_pages=json.loads(row["flagged_pages_json"]),
+            extraction_warnings=json.loads(row["extraction_warnings_json"]),
+        )
+
+    def _delete_doc_in_tx(self, doc_id: str) -> None:
+        self._conn.execute(
+            """
+            UPDATE links
+            SET target_node_id = NULL, resolved = 0
+            WHERE target_node_id IN (SELECT node_id FROM nodes WHERE doc_id = ?)
+            """,
+            (doc_id,),
+        )
+        rowids = [
+            int(r[0])
+            for r in self._conn.execute(
+                "SELECT fts_rowid FROM nodes WHERE doc_id = ?", (doc_id,)
+            ).fetchall()
+        ]
+        for rid in rowids:
+            self._conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (rid,))
+        self._conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
+
+    def upsert_document_atomic(
+        self,
+        document: DocumentRecord,
+        nodes: Sequence[TreeNode],
+        spans: Sequence[SpanRecord],
+        links: Sequence[LinkRecord],
+        definitions: Sequence[DefinitionRecord],
+        vectors: dict[str, np.ndarray],
+        embedding_model: str,
+        embedding_dim: int,
+        tokenizer_id: str,
+    ) -> str:
+        """Atomically insert or replace a document, returning 'added', 'updated', or 'unchanged'."""
+        self.ensure_compatibility(embedding_model, embedding_dim, tokenizer_id, write_if_empty=True)
+        existing = self.get_document_by_path(document.source_path)
+        if existing is not None and existing.content_hash == document.content_hash:
+            return "unchanged"
+
+        action = "updated" if existing is not None else "added"
+        next_revision = (existing.revision + 1) if existing is not None else document.revision
+        doc_to_write = document.model_copy(update={"revision": next_revision})
+
+        with self._conn:
+            if existing is not None:
+                self._delete_doc_in_tx(existing.doc_id)
+
+            self._conn.execute(
+                """
+                INSERT INTO documents(
+                    doc_id, source_path, title, file_type, content_hash, revision,
+                    doc_version, effective_date, tags_json, page_count,
+                    flagged_pages_json, extraction_warnings_json, ingested_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    doc_to_write.doc_id,
+                    doc_to_write.source_path,
+                    doc_to_write.title,
+                    doc_to_write.file_type,
+                    doc_to_write.content_hash,
+                    doc_to_write.revision,
+                    doc_to_write.doc_version,
+                    doc_to_write.effective_date,
+                    json.dumps(doc_to_write.tags),
+                    doc_to_write.page_count,
+                    json.dumps(doc_to_write.flagged_pages),
+                    json.dumps(doc_to_write.extraction_warnings),
+                    time.time(),
+                ),
+            )
+
+            for node in nodes:
+                cur = self._conn.execute(
+                    """
+                    INSERT INTO nodes(
+                        node_id, doc_id, revision, node_type, title, heading_path,
+                        parent_id, order_index, start_locator, end_locator,
+                        start_page, end_page, start_line, end_line, printed_page,
+                        summary, search_text, entity_tags, token_count, extraction_flags_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        node.node_id,
+                        doc_to_write.doc_id,
+                        doc_to_write.revision,
+                        node.node_type,
+                        node.title,
+                        node.heading_path,
+                        node.parent_id,
+                        node.order_index,
+                        node.start_locator,
+                        node.end_locator,
+                        node.start_page,
+                        node.end_page,
+                        node.start_line,
+                        node.end_line,
+                        node.printed_page,
+                        node.summary,
+                        node.search_text,
+                        node.entity_tags,
+                        node.token_count,
+                        json.dumps(node.extraction_flags),
+                    ),
+                )
+                fts_rowid = cur.lastrowid
+                self._conn.execute(
+                    """
+                    INSERT INTO nodes_fts(rowid, title, heading_path, entity_tags, body)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (fts_rowid, node.title, node.heading_path, node.entity_tags, node.search_text),
+                )
+                vec = vectors.get(node.node_id)
+                if vec is not None:
+                    arr = np.asarray(vec, dtype=np.float32).reshape(-1)
+                    self._conn.execute(
+                        """
+                        INSERT INTO vectors(node_id, doc_id, node_type, dim, vec)
+                        VALUES (?, ?, ?, ?, ?)
+                        """,
+                        (node.node_id, doc_to_write.doc_id, node.node_type, int(arr.shape[0]), arr.tobytes()),
+                    )
+
+            for span in spans:
+                self._conn.execute(
+                    """
+                    INSERT INTO spans(
+                        span_id, node_id, doc_id, revision, original_text, locator,
+                        start_page, end_page, start_line, end_line, token_count,
+                        is_table, table_id, table_meta_json
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        span.span_id,
+                        span.node_id,
+                        doc_to_write.doc_id,
+                        doc_to_write.revision,
+                        span.original_text,
+                        span.locator,
+                        span.start_page,
+                        span.end_page,
+                        span.start_line,
+                        span.end_line,
+                        span.token_count,
+                        1 if span.is_table else 0,
+                        span.table_id,
+                        json.dumps(span.table_meta),
+                    ),
+                )
+
+            for link in links:
+                self._conn.execute(
+                    """
+                    INSERT INTO links(
+                        link_id, source_node_id, target_node_id, doc_id, revision,
+                        link_type, raw_target, context_clause, resolved
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        link.link_id,
+                        link.source_node_id,
+                        link.target_node_id,
+                        doc_to_write.doc_id,
+                        doc_to_write.revision,
+                        link.link_type,
+                        link.raw_target,
+                        link.context_clause,
+                        1 if link.resolved else 0,
+                    ),
+                )
+
+            for defn in definitions:
+                self._conn.execute(
+                    """
+                    INSERT INTO definitions(
+                        def_id, doc_id, revision, term, normalized_term,
+                        node_id, span_id, definition_text
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        defn.def_id,
+                        doc_to_write.doc_id,
+                        doc_to_write.revision,
+                        defn.term,
+                        defn.normalized_term,
+                        defn.node_id,
+                        defn.span_id,
+                        defn.definition_text,
+                    ),
+                )
+
+            self._bump_generation()
+        return action
+
+    def delete_document(self, doc_id_or_path: str) -> bool:
+        row = self._conn.execute(
+            "SELECT doc_id FROM documents WHERE doc_id = ? OR source_path = ?",
+            (doc_id_or_path, doc_id_or_path),
+        ).fetchone()
+        if row is None:
+            return False
+        doc_id = str(row["doc_id"])
+        with self._conn:
+            self._delete_doc_in_tx(doc_id)
+            self._bump_generation()
+        return True
+
+    def ensure_vectors_loaded(self) -> NumpyVectorIndex:
+        meta = self.get_meta()
+        gen = int(meta.get("generation", "0"))
+        if self._vector_index.generation == gen:
+            return self._vector_index
+        dim = int(meta.get("embedding_dim", "0"))
+        rows = self._conn.execute(
+            "SELECT node_id, doc_id, node_type, vec FROM vectors ORDER BY node_id ASC"
+        ).fetchall()
+        raw_rows = [
+            (str(r["node_id"]), str(r["doc_id"]), str(r["node_type"]), bytes(r["vec"]))
+            for r in rows
+        ]
+        self._vector_index.load(gen, dim, raw_rows)
+        return self._vector_index
+
+    def resolve_allowed_doc_ids(self, scope: ScopeFilter | None) -> set[str] | None:
+        if scope is None or scope.is_empty():
+            return None
+        docs = self.list_documents()
+        allowed: set[str] = set()
+        for doc in docs:
+            if scope.doc_ids and doc.doc_id not in scope.doc_ids:
+                continue
+            if scope.path_prefix and not doc.source_path.startswith(scope.path_prefix):
+                continue
+            if scope.revisions and doc.revision not in scope.revisions:
+                continue
+            if scope.tags and not (set(scope.tags) & set(doc.tags)):
+                continue
+            allowed.add(doc.doc_id)
+        return allowed
+
+    def search_dense_nodes(
+        self,
+        query_vec: np.ndarray,
+        scope: ScopeFilter | None,
+        node_types: set[str] | None,
+        top_k: int,
+    ) -> list[tuple[str, float]]:
+        vidx = self.ensure_vectors_loaded()
+        allowed = self.resolve_allowed_doc_ids(scope)
+        return vidx.search(query_vec, allowed, node_types, top_k)
+
+    def search_bm25_nodes(
+        self,
+        query: str,
+        scope: ScopeFilter | None,
+        node_types: set[str] | None,
+        top_k: int,
+    ) -> list[tuple[str, float]]:
+        if top_k <= 0:
+            return []
+        fts_query = sanitize_fts_query(query)
+        if not fts_query:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+
+        r = self.config.retrieval
+        where_parts = ["nodes_fts MATCH ?"]
+        params: list[Any] = [
+            r.fts_weight_title,
+            r.fts_weight_heading,
+            r.fts_weight_entities,
+            r.fts_weight_body,
+            fts_query,
+        ]
+        if allowed is not None:
+            placeholders = ",".join("?" for _ in allowed)
+            where_parts.append(f"n.doc_id IN ({placeholders})")
+            params.extend(sorted(allowed))
+        if node_types:
+            placeholders = ",".join("?" for _ in node_types)
+            where_parts.append(f"n.node_type IN ({placeholders})")
+            params.extend(sorted(node_types))
+
+        params.append(top_k)
+        sql = f"""
+            SELECT n.node_id, bm25(nodes_fts, ?, ?, ?, ?) AS raw_bm25
+            FROM nodes_fts
+            JOIN nodes n ON n.fts_rowid = nodes_fts.rowid
+            WHERE {' AND '.join(where_parts)}
+            ORDER BY raw_bm25 ASC, n.node_id ASC
+            LIMIT ?
+        """
+        rows = self._conn.execute(sql, params).fetchall()
+        # SQLite FTS5 bm25() returns negative values (more negative = stronger match).
+        return [(str(row["node_id"]), float(-row["raw_bm25"])) for row in rows]
+
+    def get_evidence_spans_for_nodes(
+        self,
+        node_ids: Sequence[str],
+        scope: ScopeFilter | None = None,
+    ) -> dict[str, list[EvidenceSpan]]:
+        if not node_ids:
+            return {}
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return {}
+        placeholders = ",".join("?" for _ in node_ids)
+        params: list[Any] = list(node_ids)
+        scope_sql = ""
+        if allowed is not None:
+            ap = ",".join("?" for _ in allowed)
+            scope_sql = f" AND s.doc_id IN ({ap})"
+            params.extend(sorted(allowed))
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                s.*, n.heading_path, n.order_index,
+                d.title AS doc_title, d.source_path, d.doc_version, d.effective_date
+            FROM spans s
+            JOIN nodes n ON n.node_id = s.node_id
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE s.node_id IN ({placeholders}){scope_sql}
+            ORDER BY n.order_index ASC, s.span_id ASC
+            """,
+            params,
+        ).fetchall()
+        grouped: dict[str, list[EvidenceSpan]] = {}
+        for row in rows:
+            ev = self._row_to_evidence_span(row)
+            grouped.setdefault(ev.node_id, []).append(ev)
+        return grouped
+
+    def read_spans(
+        self,
+        span_ids: Sequence[str],
+        scope: ScopeFilter | None,
+        token_limit: int,
+    ) -> list[EvidenceSpan]:
+        if not span_ids or token_limit <= 0:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+        unique_ids = list(dict.fromkeys(span_ids))
+        placeholders = ",".join("?" for _ in unique_ids)
+        params: list[Any] = list(unique_ids)
+        scope_sql = ""
+        if allowed is not None:
+            ap = ",".join("?" for _ in allowed)
+            scope_sql = f" AND s.doc_id IN ({ap})"
+            params.extend(sorted(allowed))
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                s.*, n.heading_path, n.order_index,
+                d.title AS doc_title, d.source_path, d.doc_version, d.effective_date
+            FROM spans s
+            JOIN nodes n ON n.node_id = s.node_id
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE s.span_id IN ({placeholders}){scope_sql}
+            """,
+            params,
+        ).fetchall()
+        by_id = {str(r["span_id"]): self._row_to_evidence_span(r) for r in rows}
+        selected: list[EvidenceSpan] = []
+        used = 0
+        for sid in unique_ids:
+            ev = by_id.get(sid)
+            if ev is None:
+                continue
+            if used + ev.token_count > token_limit and selected:
+                break
+            if ev.token_count <= token_limit or not selected:
+                selected.append(ev)
+                used += ev.token_count
+        return selected
+
+    def _row_to_evidence_span(self, row: sqlite3.Row) -> EvidenceSpan:
+        return EvidenceSpan(
+            span_id=str(row["span_id"]),
+            node_id=str(row["node_id"]),
+            doc_id=str(row["doc_id"]),
+            doc_title=str(row["doc_title"]),
+            source_path=str(row["source_path"]),
+            revision=int(row["revision"]),
+            doc_version=row["doc_version"],
+            effective_date=row["effective_date"],
+            heading_path=str(row["heading_path"]),
+            locator=str(row["locator"]),
+            start_page=row["start_page"],
+            end_page=row["end_page"],
+            start_line=row["start_line"],
+            end_line=row["end_line"],
+            original_text=str(row["original_text"]),
+            token_count=int(row["token_count"]),
+            is_table=bool(row["is_table"]),
+            table_id=row["table_id"],
+            table_meta=json.loads(row["table_meta_json"]),
+            order_index=int(row["order_index"]),
+        )
+
+    def _build_node_meta(self, row: sqlite3.Row, score: float = 0.0) -> NodeMeta:
+        span_rows = self._conn.execute(
+            "SELECT span_id FROM spans WHERE node_id = ? ORDER BY span_id ASC",
+            (row["node_id"],),
+        ).fetchall()
+        locator = (
+            str(row["start_locator"])
+            if row["start_locator"] == row["end_locator"]
+            else f"{row['start_locator']} to {row['end_locator']}"
+        )
+        return NodeMeta(
+            node_id=str(row["node_id"]),
+            doc_id=str(row["doc_id"]),
+            doc_title=str(row["doc_title"]),
+            revision=int(row["revision"]),
+            node_type=row["node_type"],
+            title=str(row["title"]),
+            heading_path=str(row["heading_path"]),
+            parent_id=row["parent_id"],
+            order_index=int(row["order_index"]),
+            locator=locator,
+            summary=str(row["summary"]),
+            token_count=int(row["token_count"]),
+            span_ids=[str(r["span_id"]) for r in span_rows],
+            score=score,
+            extraction_flags=json.loads(row["extraction_flags_json"]),
+        )
+
+    def get_node_meta(self, node_id: str, scope: ScopeFilter | None = None) -> NodeMeta | None:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return None
+        row = self._conn.execute(
+            """
+            SELECT n.*, d.title AS doc_title
+            FROM nodes n
+            JOIN documents d ON d.doc_id = n.doc_id
+            WHERE n.node_id = ?
+            """,
+            (node_id,),
+        ).fetchone()
+        if row is None:
+            return None
+        if allowed is not None and str(row["doc_id"]) not in allowed:
+            return None
+        return self._build_node_meta(row)
+
+    def get_parent(self, node_id: str, scope: ScopeFilter | None = None) -> NodeMeta | None:
+        node = self.get_node_meta(node_id, scope)
+        if node is None or not node.parent_id:
+            return None
+        return self.get_node_meta(node.parent_id, scope)
+
+    def get_children(
+        self,
+        node_id: str,
+        scope: ScopeFilter | None = None,
+        limit: int = 10,
+    ) -> list[NodeMeta]:
+        node = self.get_node_meta(node_id, scope)
+        if node is None or limit <= 0:
+            return []
+        rows = self._conn.execute(
+            """
+            SELECT n.*, d.title AS doc_title
+            FROM nodes n
+            JOIN documents d ON d.doc_id = n.doc_id
+            WHERE n.parent_id = ? AND n.doc_id = ? AND n.revision = ?
+            ORDER BY n.order_index ASC, n.node_id ASC
+            LIMIT ?
+            """,
+            (node_id, node.doc_id, node.revision, limit),
+        ).fetchall()
+        return [self._build_node_meta(r) for r in rows]
+
+    def get_neighbors(
+        self,
+        node_id: str,
+        scope: ScopeFilter | None = None,
+        radius: int = 1,
+    ) -> list[NodeMeta]:
+        node = self.get_node_meta(node_id, scope)
+        if node is None or radius <= 0:
+            return []
+        rows = self._conn.execute(
+            """
+            SELECT n.*, d.title AS doc_title
+            FROM nodes n
+            JOIN documents d ON d.doc_id = n.doc_id
+            WHERE n.doc_id = ? AND n.revision = ? AND n.node_type = ?
+              AND n.order_index BETWEEN ? AND ?
+              AND n.node_id != ?
+            ORDER BY n.order_index ASC
+            """,
+            (
+                node.doc_id,
+                node.revision,
+                node.node_type,
+                node.order_index - radius,
+                node.order_index + radius,
+                node_id,
+            ),
+        ).fetchall()
+        return [self._build_node_meta(r) for r in rows]
+
+    def get_links_for_node(
+        self,
+        node_id: str,
+        scope: ScopeFilter | None = None,
+        direction: str = "both",
+    ) -> tuple[list[tuple[LinkRecord, NodeMeta | None]], list[LinkRecord]]:
+        """Returns (resolved_links_with_target_meta, unresolved_outgoing_links)."""
+        node = self.get_node_meta(node_id, scope)
+        if node is None:
+            return [], []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        resolved_pairs: list[tuple[LinkRecord, NodeMeta | None]] = []
+        unresolved: list[LinkRecord] = []
+
+        if direction in ("out", "both"):
+            rows = self._conn.execute(
+                "SELECT * FROM links WHERE source_node_id = ? ORDER BY link_id ASC", (node_id,)
+            ).fetchall()
+            for r in rows:
+                link = self._row_to_link(r)
+                if not link.resolved or not link.target_node_id:
+                    unresolved.append(link)
+                    continue
+                target_meta = self.get_node_meta(link.target_node_id, scope)
+                if target_meta is not None:
+                    resolved_pairs.append((link, target_meta))
+
+        if direction in ("in", "both"):
+            # Include incoming links to this node OR to its direct parent section
+            target_candidates = [node_id]
+            if node.parent_id:
+                target_candidates.append(node.parent_id)
+            placeholders = ",".join("?" for _ in target_candidates)
+            rows = self._conn.execute(
+                f"SELECT * FROM links WHERE target_node_id IN ({placeholders}) ORDER BY link_id ASC",
+                target_candidates,
+            ).fetchall()
+            for r in rows:
+                link = self._row_to_link(r)
+                if link.source_node_id == node_id:
+                    continue
+                if allowed is not None and link.doc_id not in allowed:
+                    continue
+                src_meta = self.get_node_meta(link.source_node_id, scope)
+                if src_meta is not None:
+                    resolved_pairs.append((link, src_meta))
+
+        return resolved_pairs, unresolved
+
+    def _row_to_link(self, row: sqlite3.Row) -> LinkRecord:
+        return LinkRecord(
+            link_id=str(row["link_id"]),
+            source_node_id=str(row["source_node_id"]),
+            target_node_id=row["target_node_id"],
+            doc_id=str(row["doc_id"]),
+            revision=int(row["revision"]),
+            link_type=row["link_type"],
+            raw_target=str(row["raw_target"]),
+            context_clause=str(row["context_clause"]),
+            resolved=bool(row["resolved"]),
+        )
+
+    def lookup_definitions(
+        self,
+        terms: Sequence[str],
+        scope: ScopeFilter | None = None,
+    ) -> list[tuple[DefinitionRecord, NodeMeta]]:
+        if not terms:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+        norms = list(dict.fromkeys(t.strip().lower() for t in terms if t.strip()))
+        if not norms:
+            return []
+        placeholders = ",".join("?" for _ in norms)
+        params: list[Any] = list(norms)
+        scope_sql = ""
+        if allowed is not None:
+            ap = ",".join("?" for _ in allowed)
+            scope_sql = f" AND doc_id IN ({ap})"
+            params.extend(sorted(allowed))
+        rows = self._conn.execute(
+            f"SELECT * FROM definitions WHERE normalized_term IN ({placeholders}){scope_sql}",
+            params,
+        ).fetchall()
+        results: list[tuple[DefinitionRecord, NodeMeta]] = []
+        for r in rows:
+            defn = DefinitionRecord(
+                def_id=str(r["def_id"]),
+                doc_id=str(r["doc_id"]),
+                revision=int(r["revision"]),
+                term=str(r["term"]),
+                normalized_term=str(r["normalized_term"]),
+                node_id=str(r["node_id"]),
+                span_id=str(r["span_id"]),
+                definition_text=str(r["definition_text"]),
+            )
+            meta = self.get_node_meta(defn.node_id, scope)
+            if meta is not None:
+                results.append((defn, meta))
+        return results
+
+    def list_all_definitions(self, scope: ScopeFilter | None = None) -> list[DefinitionRecord]:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+        if allowed is None:
+            rows = self._conn.execute("SELECT * FROM definitions").fetchall()
+        else:
+            ap = ",".join("?" for _ in allowed)
+            rows = self._conn.execute(
+                f"SELECT * FROM definitions WHERE doc_id IN ({ap})", sorted(allowed)
+            ).fetchall()
+        return [
+            DefinitionRecord(
+                def_id=str(r["def_id"]),
+                doc_id=str(r["doc_id"]),
+                revision=int(r["revision"]),
+                term=str(r["term"]),
+                normalized_term=str(r["normalized_term"]),
+                node_id=str(r["node_id"]),
+                span_id=str(r["span_id"]),
+                definition_text=str(r["definition_text"]),
+            )
+            for r in rows
+        ]
+
+    def get_table_sibling_spans(
+        self,
+        table_id: str,
+        scope: ScopeFilter | None = None,
+    ) -> list[EvidenceSpan]:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+        params: list[Any] = [table_id]
+        scope_sql = ""
+        if allowed is not None:
+            ap = ",".join("?" for _ in allowed)
+            scope_sql = f" AND s.doc_id IN ({ap})"
+            params.extend(sorted(allowed))
+        rows = self._conn.execute(
+            f"""
+            SELECT
+                s.*, n.heading_path, n.order_index,
+                d.title AS doc_title, d.source_path, d.doc_version, d.effective_date
+            FROM spans s
+            JOIN nodes n ON n.node_id = s.node_id
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE s.table_id = ?{scope_sql}
+            ORDER BY n.order_index ASC, s.span_id ASC
+            """,
+            params,
+        ).fetchall()
+        return [self._row_to_evidence_span(r) for r in rows]
+
+    def get_extraction_warnings(self, scope: ScopeFilter | None = None) -> list[str]:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        docs = self.list_documents()
+        warnings: list[str] = []
+        for doc in docs:
+            if allowed is not None and doc.doc_id not in allowed:
+                continue
+            warnings.extend(doc.extraction_warnings)
+        return warnings
+
+    def get_descendant_leaves(
+        self,
+        node_id: str,
+        scope: ScopeFilter | None = None,
+        limit: int = 12,
+    ) -> list[NodeMeta]:
+        root = self.get_node_meta(node_id, scope)
+        if root is None:
+            return []
+        if root.node_type == "leaf":
+            return [root]
+        leaves: list[NodeMeta] = []
+        queue: list[str] = [node_id]
+        seen: set[str] = {node_id}
+        while queue and len(leaves) < limit:
+            curr = queue.pop(0)
+            children = self.get_children(curr, scope, limit=50)
+            for child in children:
+                if child.node_id in seen:
+                    continue
+                seen.add(child.node_id)
+                if child.node_type == "leaf":
+                    leaves.append(child)
+                    if len(leaves) >= limit:
+                        break
+                else:
+                    queue.append(child.node_id)
+        return leaves
+
+    def status_summary(self) -> dict[str, Any]:
+        meta = self.get_meta()
+        docs = self.list_documents()
+        node_counts = dict(
+            self._conn.execute(
+                "SELECT node_type, COUNT(*) FROM nodes GROUP BY node_type"
+            ).fetchall()
+        )
+        span_count = int(self._conn.execute("SELECT COUNT(*) FROM spans").fetchone()[0])
+        link_count = int(self._conn.execute("SELECT COUNT(*) FROM links").fetchone()[0])
+        unresolved_links = int(
+            self._conn.execute("SELECT COUNT(*) FROM links WHERE resolved = 0").fetchone()[0]
+        )
+        def_count = int(self._conn.execute("SELECT COUNT(*) FROM definitions").fetchone()[0])
+        vec_count = int(self._conn.execute("SELECT COUNT(*) FROM vectors").fetchone()[0])
+        dim = int(meta.get("embedding_dim", "0"))
+        est_ram_bytes = vec_count * dim * 4
+        return {
+            "db_path": str(self.db_path),
+            "journal_mode": self._journal_mode,
+            "schema_version": meta.get("schema_version"),
+            "embedding_model": meta.get("embedding_model"),
+            "embedding_dim": dim,
+            "tokenizer_id": meta.get("tokenizer_id"),
+            "generation": int(meta.get("generation", "0")),
+            "documents": len(docs),
+            "node_counts": node_counts,
+            "spans": span_count,
+            "links": link_count,
+            "unresolved_links": unresolved_links,
+            "definitions": def_count,
+            "vectors": vec_count,
+            "estimated_vector_ram_mb": round(est_ram_bytes / (1024 * 1024), 3),
+            "flagged_documents": [
+                {"doc_id": d.doc_id, "title": d.title, "warnings": d.extraction_warnings}
+                for d in docs
+                if d.extraction_warnings
+            ],
+        }

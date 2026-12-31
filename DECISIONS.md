@@ -1,0 +1,62 @@
+# Engineering Decisions and Trade-Offs
+
+This log records architectural choices made during the implementation of `deeperrag`, the trade-offs evaluated, and the extension boundaries kept clean for future growth.
+
+## 1. Transactional SQLite Storage with In-Memory Contiguous NumPy Cosine Search
+
+All documents, tree nodes, verbatim spans, typed links, definitions, weighted FTS5 rows, and L2-normalized `float32` embedding blobs live inside one SQLite database updated in single ACID transactions. Storing vector blobs inside SQLite instead of a loose `.npy` sidecar eliminates torn writes and row-index drift on updates or deletions.
+
+At query time, active vectors load into a contiguous `(N, D)` `float32` NumPy matrix tagged with SQLite's monotonic `meta.generation` counter. Scope filtering (`doc_ids`, `path_prefix`, `tags`, `revisions`) runs before computing the dot product so post-filtering never starves valid in-scope candidates.
+
+Exact dense scaling math for 384-dimensional `float32` embeddings (`1,536` bytes per vector):
+
+| Indexed vectors | Contiguous RAM | Approximate BLAS dot-product latency (CPU) |
+|---:|---:|---:|
+| 1,000 | 1.5 MB | under 1 ms |
+| 10,000 | 15.0 MB | 1 to 2 ms |
+| 100,000 | 150.0 MB | 8 to 15 ms |
+| 500,000 | 750.0 MB | 40 to 80 ms |
+
+Beyond roughly 250,000 to 500,000 vectors in a single local process, exact search should be replaced behind the `VectorIndex` protocol (`src/deeperrag/store.py`) by an approximate nearest-neighbor backend such as HNSW, FAISS, or `sqlite-vec` without altering retrieval, routing, or traversal callers.
+
+## 2. Automatic SQLite Journal Mode for WSL NTFS Mounts
+
+`resolve_sqlite_journal_mode` defaults to `WAL` on native Linux filesystems and `DELETE` when the index path resolves under `/mnt/*` (WSL2 9p/NTFS mounts where `-shm` shared memory locking can trigger I/O errors). Operators can override this via `storage.sqlite_journal_mode`.
+
+## 3. Lightweight ONNX CPU Embeddings and Unified BPE Token Counting
+
+`FastEmbedEmbedder` (`BAAI/bge-small-en-v1.5`, 384 dimensions, ONNX Runtime CPU) avoids pulling multi-gigabyte PyTorch/CUDA packages while delivering fast local CPU inference and small disk/RAM footprint (about 67 MB cached under `~/.cache/deeperrag/models`). A separate `DeterministicTestEmbedder` exists strictly for fast unit tests and is rejected at runtime by `rag eval` (`is_real_model == False`).
+
+`BpeTokenCounter` uses `tiktoken` (`cl100k_base`) consistently across chunk sizing, context packing, pre-dispatch budget enforcement, and estimated ledger entries, with a deterministic subword fallback if vocabulary files are unavailable offline.
+
+## 4. Layout-Aware PDF Parsing with Ruled-Drawing Table Gating
+
+`PyMuPDF` (`pymupdf`) parses PDF outlines/bookmarks, font-size/bold heading clusters, running headers/footers (stripped when repeated on 60% or more of pages while preserving physical 1-indexed pagination), cross-page paragraph/table continuations, and page-level extraction diagnostics (`image_only`, `low_text_with_image`, `garbled_encoding`, `unreliable_table`).
+
+Gating `page.find_tables()` to pages containing at least 4 vector drawings cut 20-page PDF parsing latency from 4.65 seconds to under 50 milliseconds while preserving exact table extraction on ruled financial tables.
+
+## 5. Multi-Field Weighted FTS5 and Zero-LLM Contextual Leaf Enrichment
+
+The `nodes_fts` virtual table stores four separate indexed text columns (`title`, `heading_path`, `entity_tags`, `body`) joined to `nodes.fts_rowid` so scope `WHERE` filters apply before `LIMIT` and SQLite's native `bm25(nodes_fts, 10.0, 5.0, 4.0, 1.0)` rewards title and heading matches over body mentions. Negative SQLite `bm25()` scores are negated so higher scores consistently mean stronger lexical relevance.
+
+Leaf search text prepends document title, parsed version/effective date, heading path, and up to 40 tokens of parent-section scope lead without altering `SpanRecord.original_text`. Only unmodified `original_text` spans enter answer prompts and citations.
+
+## 6. Bidirectional Amendments, Defined-Terms Registry, and 6-Class Gap Detection
+
+Forward-only cross-reference traversal misses backward-pointing legal amendments ("Rider 1 amends Section 4.1") and capitalized defined terms ("Covered Diagnostic Event"). Ingest extracts typed links (`cross_ref`, `overrides_or_amends`, `table_continuation`) and explicit definitions into SQLite, allowing `follow_references(..., direction="both")` and `lookup_definitions` to fetch overrides and definitions deterministically at zero LLM cost.
+
+Pre-generation hard abstention is strictly limited to structural impossibilities (zero in-scope hits, missing index target of a relevant explicit reference with no alternative bound answer, or completely absent explicit multi-operand/multi-period calculation inputs). Semantic sufficiency and subtle ambiguity stay with the single answer generation call to prevent deterministic heuristics from causing false abstentions across baselines.
+
+## 7. Slot-First Value-of-Information Packing and Elastic Fast Path
+
+Naive top-k truncation lets high-frequency entity chunks crowd out comparison operands, footnotes, definitions, and conflicting versions. `pack_original_spans` reserves one bound span per requirement slot first, preserves linked definitions/amendments and all sides of active conflicts, prioritizes targeted graph-traversal spans over background hits, and orders packed spans by physical reading order within each document.
+
+On clean `adaptive` fast-path queries where every required slot binds with zero gaps, `elastic_fast_pack` stops once the minimal sufficient envelope plus corroboration is met instead of padding to 3,000 tokens. A post-pack check automatically falls back to non-elastic packing if trimming ever reopens a gap.
+
+## 8. Inference Economics, Anti-Laundering Validation, and Offline Honesty
+
+Prompt messages keep static system instructions and JSON schema rules byte-identical at prefix position 0 across all queries so OpenAI and Anthropic prefix prompt caching activates automatically. Planner and answer models can be configured independently (`planner_model` vs `answer_model`), and `BudgetLedger` reserves final-answer tokens and USD headroom before allowing any planner call.
+
+Arithmetic executes deterministically via Python `Decimal` with explicit unit-family conversion (`pct_change` kept distinct from `percentage_points`, zero `eval()`). Citation validation enforces exact packed-context `span_id` membership, whitespace/soft-hyphen-normalized verbatim quote offsets `(char_start, char_end)`, temporal/version alignment, and claim-to-quote numeric/polarity support.
+
+`OfflineTestChatModel` exists solely for deterministic unit tests and offline demos; `rag eval` explicitly flags offline runs as `unmeasured_offline` for live QA accuracy and API spend, quarantining token-based pricing projections as clearly labeled estimates.

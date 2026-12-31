@@ -1,0 +1,199 @@
+Apex ColdChain Master Logistics Agreement
+Version: v1.4 | Effective Date: 2025-01-01
+
+
+Article 1: Service Tiers
+
+Standard Freight delivery commitment is 5 business days across continental routes. Priority Cold Chain delivery rules are defined in Exhibit B.
+
+
+Article 2: Temperature Telemetry
+
+Standard Freight trailers do not include active cryogenic nitrogen monitoring.
+
+
+Article 3: Claims Filing Window
+
+Under baseline terms, damaged cargo claims must be submitted within 14 calendar days of delivery receipt.
+
+
+Article 4: SLA Excuses
+
+Carrier late-delivery credits are waived during any verified Force Majeure Transit Delay.
+
+
+Glossary
+
+"Force Majeure Transit Delay" means a port closure or severe storm advisory issued by national maritime authorities lasting over 12 hours.
+
+
+Section 5.1: Depot Handling Clause 1
+
+Under Apex ColdChain procedure 1, engineering and operations personnel review depot clause 1 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 1 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.2: Depot Handling Clause 2
+
+Under Apex ColdChain procedure 2, engineering and operations personnel review depot clause 2 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 2 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.3: Depot Handling Clause 3
+
+Under Apex ColdChain procedure 3, engineering and operations personnel review depot clause 3 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 3 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.4: Depot Handling Clause 4
+
+Under Apex ColdChain procedure 4, engineering and operations personnel review depot clause 4 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 4 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.5: Depot Handling Clause 5
+
+Under Apex ColdChain procedure 5, engineering and operations personnel review depot clause 5 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 5 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.6: Depot Handling Clause 6
+
+Under Apex ColdChain procedure 6, engineering and operations personnel review depot clause 6 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 6 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.7: Depot Handling Clause 7
+
+Under Apex ColdChain procedure 7, engineering and operations personnel review depot clause 7 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 7 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.8: Depot Handling Clause 8
+
+Under Apex ColdChain procedure 8, engineering and operations personnel review depot clause 8 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 8 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.9: Depot Handling Clause 9
+
+Under Apex ColdChain procedure 9, engineering and operations personnel review depot clause 9 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 9 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.10: Depot Handling Clause 10
+
+Under Apex ColdChain procedure 10, engineering and operations personnel review depot clause 10 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 10 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.11: Depot Handling Clause 11
+
+Under Apex ColdChain procedure 11, engineering and operations personnel review depot clause 11 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 11 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.12: Depot Handling Clause 12
+
+Under Apex ColdChain procedure 12, engineering and operations personnel review depot clause 12 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 12 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.13: Depot Handling Clause 13
+
+Under Apex ColdChain procedure 13, engineering and operations personnel review depot clause 13 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 13 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.14: Depot Handling Clause 14
+
+Under Apex ColdChain procedure 14, engineering and operations personnel review depot clause 14 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 14 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.15: Depot Handling Clause 15
+
+Under Apex ColdChain procedure 15, engineering and operations personnel review depot clause 15 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 15 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.16: Depot Handling Clause 16
+
+Under Apex ColdChain procedure 16, engineering and operations personnel review depot clause 16 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 16 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.17: Depot Handling Clause 17
+
+Under Apex ColdChain procedure 17, engineering and operations personnel review depot clause 17 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 17 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.18: Depot Handling Clause 18
+
+Under Apex ColdChain procedure 18, engineering and operations personnel review depot clause 18 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 18 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.19: Depot Handling Clause 19
+
+Under Apex ColdChain procedure 19, engineering and operations personnel review depot clause 19 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 19 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.20: Depot Handling Clause 20
+
+Under Apex ColdChain procedure 20, engineering and operations personnel review depot clause 20 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 20 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.21: Depot Handling Clause 21
+
+Under Apex ColdChain procedure 21, engineering and operations personnel review depot clause 21 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 21 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.22: Depot Handling Clause 22
+
+Under Apex ColdChain procedure 22, engineering and operations personnel review depot clause 22 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 22 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.23: Depot Handling Clause 23
+
+Under Apex ColdChain procedure 23, engineering and operations personnel review depot clause 23 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 23 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.24: Depot Handling Clause 24
+
+Under Apex ColdChain procedure 24, engineering and operations personnel review depot clause 24 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 24 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.25: Depot Handling Clause 25
+
+Under Apex ColdChain procedure 25, engineering and operations personnel review depot clause 25 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 25 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.26: Depot Handling Clause 26
+
+Under Apex ColdChain procedure 26, engineering and operations personnel review depot clause 26 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 26 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Section 5.27: Depot Handling Clause 27
+
+Under Apex ColdChain procedure 27, engineering and operations personnel review depot clause 27 controls during scheduled quarterly readiness inspections. Telemetry artifacts generated during routine verification cycles are stored in immutable regional buckets with checksum validation and automated drift alerts dispatched to the platform governance queue.
+
+Exception requests affecting depot clause 27 must document business justification, compensating controls, expiration timestamps, and designated owner sign-off in the compliance ledger. Automated policy scanners evaluate configuration baselines daily and flag non-compliant resources for remediation within standard operational maintenance windows.
+
+Exhibit B: Expedited Thermal Lane Schedule
+
+Lane Item B-1 (Priority Cold Chain): Transit SLA is 2 business days with continuous 2 to 8 degree Celsius monitoring.
+
+
+Amendment 4: March 2025 Filing Period Update
+
+Amendment 4 amends Article 3. Effective March 2025, the filing window in Article 3 extends to 21 calendar days.

@@ -1,0 +1,300 @@
+"""Pre-filtered dense/hybrid retrieval, RRF fusion, optional reranking, and slot-first VOI packing."""
+
+from __future__ import annotations
+
+import time
+from typing import Sequence
+
+import numpy as np
+
+from deeperrag.budget import BudgetLedger
+from deeperrag.config import AppConfig, QueryMode
+from deeperrag.models import (
+    EvidenceCheckResult,
+    EvidenceSpan,
+    PathTaken,
+    QueryRequirements,
+    ScopeFilter,
+)
+from deeperrag.providers.base import Reranker
+from deeperrag.store import IndexStore
+from deeperrag.tokens import TokenCounter
+
+
+def reciprocal_rank_fusion(
+    dense_hits: Sequence[tuple[str, float]],
+    bm25_hits: Sequence[tuple[str, float]],
+    rrf_k: int = 60,
+    dense_weight: float = 1.0,
+    bm25_weight: float = 1.0,
+) -> dict[str, tuple[float, float, float]]:
+    """Returns node_id -> (rrf_score, dense_score, bm25_score)."""
+    scores: dict[str, list[float]] = {}
+    for rank, (nid, d_score) in enumerate(dense_hits, start=1):
+        entry = scores.setdefault(nid, [0.0, 0.0, 0.0])
+        entry[0] += dense_weight / (rrf_k + rank)
+        entry[1] = d_score
+    for rank, (nid, b_score) in enumerate(bm25_hits, start=1):
+        entry = scores.setdefault(nid, [0.0, 0.0, 0.0])
+        entry[0] += bm25_weight / (rrf_k + rank)
+        entry[2] = b_score
+    return {nid: (vals[0], vals[1], vals[2]) for nid, vals in scores.items()}
+
+
+def retrieve_initial_leaves(
+    question: str,
+    query_vec: np.ndarray,
+    mode: QueryMode,
+    store: IndexStore,
+    scope: ScopeFilter | None,
+    config: AppConfig,
+    reranker: Reranker | None = None,
+    ledger: BudgetLedger | None = None,
+) -> list[EvidenceSpan]:
+    """Runs pre-filtered leaf retrieval for dense or hybrid channels with deterministic tie-breaking."""
+    r = config.retrieval
+    cand_k = r.candidates_per_channel
+    dense_hits = store.search_dense_nodes(query_vec, scope, {"leaf"}, top_k=cand_k)
+
+    if mode == "dense":
+        ranked_nodes = [(nid, d_score, d_score, 0.0) for nid, d_score in dense_hits]
+        channel = "dense"
+    else:
+        bm25_hits = store.search_bm25_nodes(question, scope, {"leaf"}, top_k=cand_k)
+        fused = reciprocal_rank_fusion(
+            dense_hits,
+            bm25_hits,
+            rrf_k=r.rrf_k,
+            dense_weight=r.dense_weight,
+            bm25_weight=r.bm25_weight,
+        )
+        ranked_nodes = [
+            (nid, vals[0], vals[1], vals[2]) for nid, vals in fused.items()
+        ]
+        ranked_nodes.sort(key=lambda item: (-item[1], -item[2], item[0]))
+        channel = "hybrid"
+
+    node_ids = [item[0] for item in ranked_nodes[: max(cand_k, r.matched_top_k)]]
+    spans_by_node = store.get_evidence_spans_for_nodes(node_ids, scope)
+
+    candidates: list[EvidenceSpan] = []
+    seen_span_ids: set[str] = set()
+    for nid, rrf_s, d_s, b_s in ranked_nodes:
+        for sp in spans_by_node.get(nid, []):
+            if sp.span_id in seen_span_ids:
+                continue
+            seen_span_ids.add(sp.span_id)
+            candidates.append(
+                sp.model_copy(
+                    update={
+                        "dense_score": d_s,
+                        "bm25_score": b_s,
+                        "rrf_score": rrf_s,
+                        "source_channel": channel,
+                    }
+                )
+            )
+
+    # Apply optional reranker consistently across comparable modes
+    if reranker is not None and candidates:
+        top_n = min(len(candidates), config.reranker.top_n)
+        head = candidates[:top_n]
+        tail = candidates[top_n:]
+        t0 = time.monotonic()
+        rerank_scores = reranker.score(
+            question, [f"{sp.heading_path}\n{sp.original_text}" for sp in head]
+        )
+        latency_ms = (time.monotonic() - t0) * 1000.0
+        if ledger is not None:
+            ledger.record_reranker(reranker.model_name, len(head), latency_ms)
+        rescored = [
+            sp.model_copy(update={"rerank_score": float(sc)})
+            for sp, sc in zip(head, rerank_scores)
+        ]
+        rescored.sort(key=lambda sp: (-(sp.rerank_score or 0.0), -sp.rrf_score, sp.span_id))
+        candidates = rescored + tail
+
+    return candidates
+
+
+_HIGH_PRIORITY_TRAV_CHANNELS = {
+    "traversal:unresolved_cross_reference",
+    "traversal:incoming_amendment_unretrieved",
+    "traversal:definition",
+    "traversal:table_sibling",
+    "traversal:operand_lookup",
+    "traversal:planner",
+}
+
+
+def _candidate_priority_key(sp: EvidenceSpan) -> tuple[float, float, float, str]:
+    # Targeted graph/definition/amendment hits outrank generic background chunks,
+    # while exploratory deep-mode summary/neighbor fills stay behind strong initial hits.
+    trav_bonus = 1.0 if sp.source_channel in _HIGH_PRIORITY_TRAV_CHANNELS else 0.0
+    rerank = sp.rerank_score if sp.rerank_score is not None else -1e9
+    return (
+        -trav_bonus,
+        -rerank if sp.rerank_score is not None else 0.0,
+        -sp.rrf_score,
+        sp.span_id,
+    )
+
+
+def pack_original_spans(
+    candidates: Sequence[EvidenceSpan],
+    requirements: QueryRequirements,
+    check_result: EvidenceCheckResult,
+    mode: QueryMode,
+    path_taken: PathTaken,
+    config: AppConfig,
+    token_counter: TokenCounter,
+    max_tokens_override: int | None = None,
+    disable_elastic: bool = False,
+    store: IndexStore | None = None,
+    scope: ScopeFilter | None = None,
+) -> list[EvidenceSpan]:
+    """Slot-first value-of-information context packing with conflict preservation and reading order."""
+    if not candidates:
+        return []
+
+    r = config.retrieval
+    b = config.budget
+    if mode == "hybrid_matched":
+        max_tokens = b.expanded_context_tokens
+        max_spans = r.matched_top_k
+    elif path_taken == "escalated" or mode == "deep":
+        max_tokens = b.expanded_context_tokens
+        max_spans = max(r.matched_top_k, r.fast_top_k + 8)
+    else:
+        max_tokens = b.fast_context_tokens
+        max_spans = r.fast_top_k
+
+    if max_tokens_override is not None:
+        max_tokens = min(max_tokens, max_tokens_override)
+
+    # Deduplicate by span_id preserving highest-priority copy
+    by_id: dict[str, EvidenceSpan] = {}
+    for sp in candidates:
+        prev = by_id.get(sp.span_id)
+        if prev is None or _candidate_priority_key(sp) < _candidate_priority_key(prev):
+            by_id[sp.span_id] = sp
+
+    selected: list[EvidenceSpan] = []
+    selected_ids: set[str] = set()
+    used_tokens = 0
+
+    def try_add(sp: EvidenceSpan) -> bool:
+        nonlocal used_tokens
+        if sp.span_id in selected_ids or len(selected) >= max_spans:
+            return False
+        # Skip exact duplicate verbatim body text already packed
+        norm_body = " ".join(sp.original_text.split())
+        if any(" ".join(prev.original_text.split()) == norm_body for prev in selected):
+            return False
+        sp_tok = sp.token_count if sp.token_count > 0 else token_counter.count(sp.original_text)
+        if used_tokens + sp_tok > max_tokens:
+            if selected:
+                return False
+            # Never emit empty context if single span exceeds limit: clip cleanly only as last resort
+            clipped = token_counter.truncate(sp.original_text, max_tokens)
+            sp = sp.model_copy(update={"original_text": clipped, "token_count": token_counter.count(clipped)})
+            sp_tok = sp.token_count
+        selected.append(sp)
+        selected_ids.add(sp.span_id)
+        used_tokens += sp_tok
+        return True
+
+    # Pass 1: Reserve top bound span per distinct requirement slot
+    for slot in requirements.slots:
+        matched_ids = check_result.slot_bindings.get(slot.slot_id, [])
+        slot_cands = [by_id[sid] for sid in matched_ids if sid in by_id]
+        slot_cands.sort(key=_candidate_priority_key)
+        for sp in slot_cands[:1]:
+            try_add(sp)
+
+    # Pass 1b: Preserve linked definitions, cross-ref targets, and incoming amendments already in pool
+    if store is not None and selected:
+        cands_by_node: dict[str, list[EvidenceSpan]] = {}
+        for sp in by_id.values():
+            cands_by_node.setdefault(sp.node_id, []).append(sp)
+        all_defs = store.list_all_definitions(scope)
+        for sp in list(selected):
+            sp_low = sp.original_text.lower()
+            for defn in all_defs:
+                if defn.doc_id == sp.doc_id and defn.normalized_term in sp_low:
+                    for dsp in cands_by_node.get(defn.node_id, []):
+                        try_add(dsp)
+            resolved_pairs, _ = store.get_links_for_node(sp.node_id, scope, direction="both")
+            for lnk, target_meta in resolved_pairs:
+                if target_meta is None:
+                    continue
+                if lnk.link_type in ("overrides_or_amends", "cross_ref"):
+                    for tsp in cands_by_node.get(target_meta.node_id, []):
+                        try_add(tsp)
+
+    # Pass 2: Guarantee all conflicting sides survive packing
+    for cid in check_result.conflict_span_ids:
+        if cid in by_id:
+            try_add(by_id[cid])
+
+    # Pass 3: Ensure high-priority targeted traversal spans AND top initial hybrid hits survive packing
+    ordered_all = sorted(by_id.values(), key=_candidate_priority_key)
+    for sp in ordered_all:
+        if sp.source_channel in _HIGH_PRIORITY_TRAV_CHANNELS:
+            try_add(sp)
+
+    # Preserve top-4 initial retrieval spans before exploratory deep-mode summary/neighbor fills
+    initial_ranked = [
+        sp for sp in by_id.values() if not sp.source_channel.startswith("traversal")
+    ]
+    initial_ranked.sort(key=lambda s: (-(s.rerank_score or 0.0), -s.rrf_score, s.span_id))
+
+    # Elastic fast-path packing: on clean direct adaptive fast-path hits, avoid padding with distractors
+    required_slots = [s for s in requirements.slots if s.required]
+    all_required_bound = bool(required_slots) and all(
+        bool(check_result.slot_bindings.get(s.slot_id)) for s in required_slots
+    )
+    use_elastic = (
+        not disable_elastic
+        and mode in ("adaptive", "adaptive_no_planner")
+        and path_taken == "fast"
+        and r.elastic_fast_pack
+        and not check_result.gaps
+        and all_required_bound
+        and not requirements.is_open_ended
+    )
+
+    if use_elastic:
+        target_elastic_count = max(
+            r.elastic_min_spans, len(selected) + r.elastic_corroboration_spans
+        )
+        for sp in ordered_all:
+            if len(selected) >= min(max_spans, target_elastic_count):
+                break
+            try_add(sp)
+    else:
+        for sp in initial_ranked[:4]:
+            try_add(sp)
+        for sp in ordered_all:
+            if len(selected) >= max_spans:
+                break
+            try_add(sp)
+
+    # Pass 4: Order packed spans by document relevance, then physical reading order within each document
+    doc_best_rank: dict[str, float] = {}
+    for sp in selected:
+        rank_val = sp.rerank_score if sp.rerank_score is not None else sp.rrf_score
+        if sp.source_channel.startswith("traversal"):
+            rank_val += 1.0
+        doc_best_rank[sp.doc_id] = max(doc_best_rank.get(sp.doc_id, -1e9), rank_val)
+
+    selected.sort(
+        key=lambda sp: (
+            -doc_best_rank.get(sp.doc_id, 0.0),
+            sp.doc_id,
+            sp.order_index,
+            sp.start_page or sp.start_line or 0,
+            sp.span_id,
+        )
+    )
+    return selected
