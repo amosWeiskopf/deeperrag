@@ -210,6 +210,18 @@ class AdaptiveRAGEngine:
                     sum(ev.token_count for ev in initial_evidence[:check_window_k]) + 1500,
                 )
             )
+            # Keep traversal pinned to the uniquely identified company+year filing unless a cross-doc clue gap fired
+            has_clue_gap = any(g.reason_code == "bridging_clue_unretrieved" for g in initial_check.gaps)
+            traversal_scope = (
+                ScopeFilter(
+                    doc_ids=routed_doc_ids,
+                    path_prefix=scope.path_prefix if scope else None,
+                    tags=scope.tags if scope else None,
+                    revisions=scope.revisions if scope else None,
+                )
+                if (route_decision == "pinned" and routed_doc_ids and not has_clue_gap)
+                else scope
+            )
             expansion = expand_locally(
                 question=question,
                 query_vec=query_vec,
@@ -218,7 +230,7 @@ class AdaptiveRAGEngine:
                 initial_gaps=initial_check.gaps,
                 navigator=self.navigator,
                 store=self.store,
-                scope=scope,
+                scope=traversal_scope,
                 config=self.config,
                 budget=ledger,
                 token_counter=self.token_counter,
@@ -226,6 +238,7 @@ class AdaptiveRAGEngine:
                 allow_planner=(active_mode != "adaptive_no_planner"),
                 reserved_answer_input_tokens=est_reserved_answer_in,
                 force_deep=(active_mode == "deep"),
+                routed_doc_ids=routed_doc_ids,
             )
             timings.traversal_ms = round((time.monotonic() - t0) * 1000.0, 2)
             # Merge traversal evidence with initial evidence pool

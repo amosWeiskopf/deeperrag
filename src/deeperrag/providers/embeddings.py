@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from pathlib import Path
 from typing import Sequence
@@ -45,6 +46,7 @@ class FastEmbedEmbedder:
             self._model = TextEmbedding(
                 model_name=self._model_name,
                 cache_dir=self._cache_dir,
+                threads=min(16, os.cpu_count() or 8),
             )
             probe = next(iter(self._model.passage_embed(["dimension probe"])))
             self._dim = int(len(probe))
@@ -68,8 +70,14 @@ class FastEmbedEmbedder:
         assert self._model is not None
         if not texts:
             return np.zeros((0, self.dim), dtype=np.float32)
-        vecs = list(self._model.passage_embed(list(texts), batch_size=self._batch_size))
-        return _l2_normalize(np.vstack(vecs))
+        # Length-sorted batching minimizes ONNX attention padding across mixed heading/table/prose lengths
+        order = sorted(range(len(texts)), key=lambda i: len(texts[i]))
+        sorted_texts = [texts[i] for i in order]
+        sorted_vecs = list(self._model.passage_embed(sorted_texts, batch_size=self._batch_size))
+        out = np.empty((len(texts), self.dim), dtype=np.float32)
+        for sorted_pos, orig_idx in enumerate(order):
+            out[orig_idx] = sorted_vecs[sorted_pos]
+        return _l2_normalize(out)
 
     def embed_query(self, text: str) -> np.ndarray:
         self._ensure_loaded()

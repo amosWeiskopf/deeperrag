@@ -54,11 +54,26 @@ def _norm_ws(text: str) -> str:
     return " ".join(text.lower().split())
 
 
-def _span_matches_requirement(span_text: str, span_locator: str, span_doc: str, req: dict[str, Any]) -> bool:
+def _span_matches_requirement(
+    span_text: str,
+    span_locator: str,
+    span_doc: str,
+    req: dict[str, Any],
+    start_page: int | None = None,
+    end_page: int | None = None,
+) -> bool:
     """Checks whether a packed span satisfies a single required evidence item."""
     doc_sub = str(req.get("doc_contains") or "").lower()
     if doc_sub and doc_sub not in span_doc.lower():
         return False
+    req_page = req.get("page")
+    if req_page is not None:
+        rp = int(req_page)
+        if start_page is None:
+            return False
+        ep = end_page if end_page is not None else start_page
+        if not (start_page <= rp <= ep):
+            return False
     loc_sub = str(req.get("locator_contains") or "").lower()
     if loc_sub and loc_sub not in span_locator.lower():
         return False
@@ -94,12 +109,26 @@ def _evaluate_evidence_coverage(
     initial_matched = 0
     for req in required_ev:
         if any(
-            _span_matches_requirement(sp.original_text, sp.locator, f"{sp.doc_title} {sp.source_path}", req)
+            _span_matches_requirement(
+                sp.original_text,
+                sp.locator,
+                f"{sp.doc_title} {sp.source_path}",
+                req,
+                start_page=sp.start_page,
+                end_page=sp.end_page,
+            )
             for sp in packed_spans
         ):
             packed_matched += 1
         if any(
-            _span_matches_requirement(sp.original_text, sp.locator, f"{sp.doc_title} {sp.source_path}", req)
+            _span_matches_requirement(
+                sp.original_text,
+                sp.locator,
+                f"{sp.doc_title} {sp.source_path}",
+                req,
+                start_page=sp.start_page,
+                end_page=sp.end_page,
+            )
             for sp in initial_spans
         ):
             initial_matched += 1
@@ -114,10 +143,26 @@ def _evaluate_evidence_coverage(
     }
 
 
+def _fact_present(combined: str, combined_nocomma: str, fact: str | Sequence[str]) -> bool:
+    """Checks whether a required fact (or any alias in a list) appears in the answer/calculations."""
+    if isinstance(fact, (list, tuple)):
+        return any(_fact_present(combined, combined_nocomma, alt) for alt in fact)
+    f_norm = _norm_ws(str(fact))
+    if not f_norm:
+        return True
+    if f_norm in combined or bool(re.search(rf"\b{re.escape(f_norm)}\b", combined)):
+        return True
+    f_nocomma = f_norm.replace(",", "")
+    if re.fullmatch(r"-?\d+(?:\.\d+)?", f_nocomma):
+        if re.search(rf"(?<![0-9.]){re.escape(f_nocomma)}(?![0-9])", combined_nocomma):
+            return True
+    return False
+
+
 def _grade_live_answer(item: dict[str, Any], resp: QueryResponse) -> dict[str, Any]:
     """Deterministic grading for live model answers (never applied to offline_test runs as real accuracy)."""
     expect_abstain = bool(item.get("expect_abstain", False))
-    expected_facts: list[str] = [str(f) for f in (item.get("expected_facts") or [])]
+    expected_facts: list[Any] = list(item.get("expected_facts") or [])
 
     citations_valid = bool(resp.citations) if resp.status == "answered" else True
     if expect_abstain:
@@ -143,10 +188,8 @@ def _grade_live_answer(item: dict[str, Any], resp: QueryResponse) -> dict[str, A
     ans_norm = _norm_ws(resp.answer)
     calc_blob = _norm_ws(" ".join(f"{c.result} {c.unit}" for c in resp.calculations if c.verified))
     combined = f"{ans_norm} {calc_blob}"
-    all_facts_found = all(
-        _norm_ws(f) in combined or bool(re.search(rf"\b{re.escape(f.lower())}\b", combined))
-        for f in expected_facts
-    )
+    combined_nocomma = re.sub(r"(?<=\d),(?=\d)", "", combined)
+    all_facts_found = all(_fact_present(combined, combined_nocomma, f) for f in expected_facts)
     return {
         "supported_correct": bool(all_facts_found and citations_valid),
         "correct_abstention": False,
@@ -398,6 +441,7 @@ def run_evaluation(
                 ),
                 "failure_bucket": failure_bucket,
                 "live_grade": live_grade,
+                "live_answer": resp.answer if is_live else None,
                 "citation_count": len(resp.citations),
                 "validation_warnings": resp.validation_warnings,
             }
@@ -426,6 +470,9 @@ def run_evaluation(
                 "clue_chain_multihop",
                 "glossary_synonym",
                 "multi_format_office",
+                "metrics-generated",
+                "domain-relevant",
+                "novel-generated",
             )
         ]
 

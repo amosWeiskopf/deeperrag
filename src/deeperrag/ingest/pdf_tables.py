@@ -134,7 +134,8 @@ def split_line_into_cells(line: PdfLine) -> list[PdfCell]:
     for c in out:
         if merged and merged[-1].text in _CURRENCY_TOKENS:
             last = merged.pop()
-            merged.append(PdfCell(text=f"{last.text}{c.text}", x0=last.x0, x1=c.x1))
+            # Keep the numeric token's x0 (not the far-left accounting '$' x0) so column clustering stays crisp
+            merged.append(PdfCell(text=f"{last.text}{c.text}", x0=c.x0, x1=c.x1))
         elif merged and c.text in {"%", ")"}:
             merged[-1].text += c.text
             merged[-1].x1 = c.x1
@@ -147,7 +148,7 @@ def _classify_line(cs: list[PdfCell], line: PdfLine) -> str:
     """Y=year header row, T=numeric data row, H=text column header, L=label, O=prose."""
     if len(cs) < 2:
         words = line.text.split()
-        if len(words) <= 14 and not line.text.rstrip().endswith((".", ":")):
+        if len(words) <= 18 and not line.text.rstrip().endswith("."):
             return "L"
         return "O"
 
@@ -157,7 +158,9 @@ def _classify_line(cs: list[PdfCell], line: PdfLine) -> str:
     num_count = sum(1 for c in values if is_numeric_cell(c.text))
     if num_count >= 2 and num_count >= len(values) - 1:
         return "T"
-    if len(cs) >= 3 and num_count == 0 and len(line.text.split()) <= 12:
+    if len(cs) == 2 and num_count == 1 and len(cs[0].text.split()) <= 14:
+        return "T1"
+    if len(cs) >= 3 and num_count == 0 and len(line.text.split()) <= 14:
         return "H"
     return "O"
 
@@ -236,11 +239,12 @@ def detect_borderless_tables(
         j = i
         t_rows = 0
         last_t = -1
-        while j < n and kinds[j] in ("Y", "H", "T", "L"):
-            if kinds[j] == "T":
-                t_rows += 1
+        while j < n and kinds[j] in ("Y", "H", "T", "T1", "L"):
+            if kinds[j] in ("T", "T1"):
+                if kinds[j] == "T":
+                    t_rows += 1
                 last_t = j
-            elif kinds[j] == "L" and last_t >= 0 and (j - last_t) > 1:
+            elif kinds[j] == "L" and last_t >= 0 and (j - last_t) > 3:
                 break
             j += 1
         if t_rows < 2 or last_t < 0:
@@ -256,6 +260,25 @@ def detect_borderless_tables(
         if len(cols) < 2:
             i = last_t + 1
             continue
+
+        # Capture up to 3 immediately preceding label lines (e.g., Statement title + period + units)
+        caption_parts: list[str] = []
+        units_found = ""
+        for back in range(max(0, start - 3), start):
+            if kinds[back] == "L" and (lines[start].y0 - lines[back].y1) <= 45.0:
+                lt = lines[back].text.strip()
+                if lt and lt.lower() != "table of contents":
+                    caption_parts.append(lt)
+        caption = " | ".join(caption_parts)
+        for txt_probe in [caption] + [ln.text for ln in region_lines[:2]]:
+            um = re.search(
+                r"(\(\s*(?:\$?\s*(?:in\s+)?)?(?:dollars\s+in\s+)?(?:thousands|millions|billions)[^)]*\))",
+                txt_probe,
+                re.IGNORECASE,
+            )
+            if um:
+                units_found = um.group(1).strip()
+                break
 
         # Build header row from Y/H line if present, else generic columns
         header_idx = next((idx for idx, k in enumerate(region_kinds) if k in ("Y", "H")), None)
@@ -273,7 +296,7 @@ def detect_borderless_tables(
 
         rows: list[list[str]] = []
         for cs, k in zip(region_cells, region_kinds):
-            if k != "T":
+            if k not in ("T", "T1"):
                 continue
             if not is_numeric_cell(cs[0].text):
                 label = cs[0].text
@@ -299,6 +322,8 @@ def detect_borderless_tables(
                     headers=headers,
                     rows=rows,
                     bbox=bbox,
+                    caption=caption,
+                    units=units_found,
                     unreliable=unreliable,
                 )
             )

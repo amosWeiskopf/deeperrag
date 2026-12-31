@@ -447,15 +447,21 @@ def build_tree_and_spans(
             footnote_str = "\n".join(blk.table_footnotes)
 
             row_groups: list[list[list[str]]] = []
-            is_row_level = cfg.row_level_tables and len(all_rows) >= cfg.row_level_min_rows
+            is_row_level = (
+                cfg.row_level_tables
+                and cfg.row_level_min_rows <= len(all_rows) <= cfg.row_level_max_rows
+            )
             if is_row_level:
                 row_groups = [[row] for row in all_rows]
             else:
+                max_grp_rows = max(1, cfg.large_table_row_group_size)
                 curr_rows: list[list[str]] = []
                 for row in all_rows:
                     candidate = _table_rows_to_markdown(headers, curr_rows + [row])
                     full_cand = "\n".join(p for p in [prefix_str, candidate, footnote_str] if p)
-                    if curr_rows and tc.count(full_cand) > cfg.target_max_tokens:
+                    if curr_rows and (
+                        len(curr_rows) >= max_grp_rows or tc.count(full_cand) > cfg.target_max_tokens
+                    ):
                         row_groups.append(curr_rows)
                         curr_rows = [row]
                     else:

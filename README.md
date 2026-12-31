@@ -80,7 +80,7 @@ rag serve-mcp --db ./.rag/index.sqlite3
 # Delete a document and atomically invalidate its spans, cards, FTS rows, links, and vectors
 rag delete <doc_id_or_path>
 
-# Run the automated test suite (33 tests covering Waves 1 and 2 + Docling v2 OCR)
+# Run the automated test suite (35 tests covering Waves 1 and 2, Docling v2 OCR, and SEC hardening)
 pytest -q
 ```
 
@@ -153,9 +153,9 @@ rag eval --dataset ./eval/heldout.jsonl \
   --out ./eval/results_replay
 ```
 
-## Latest Benchmark Snapshots (Offline Retrieval and Routing)
+## Latest Benchmark Snapshots
 
-Live LLM QA accuracy and live API spend remain `unmeasured_offline` until run with an authorized live model.
+The three synthetic suites below run offline retrieval and routing (live LLM QA accuracy remains `unmeasured_offline` on those suites). Suite 4 runs BOTH offline retrieval across all 72 real public SEC filings questions AND a live OpenAI `gpt-4o-mini` recorded-cassette benchmark on 25 stratified questions with deterministic `$0` offline replay.
 
 ### 1. Frozen Held-Out Suite (`eval/heldout.jsonl`, N = 36, 4 disjoint families)
 
@@ -201,3 +201,42 @@ From `eval/results_wave2/report.md` (`.docx`, `.pptx`, `.html`, `.csv`, plus fin
 | `deep` | 9/9 (100.0%) | 5/5 (100.0%) | 4/4 (100.0%) | 100.0% | 412.8 | 100.6 | 1.483x |
 
 Paired bootstrap 95% CIs (5,000 resamples): `adaptive` holds 9/9 (100.0%) while cutting `141.0` tokens vs `dense` (`[-200.3, -52.6]`), `289.5` tokens vs `hybrid_matched` (`[-441.1, -137.7]`), and `292.0` tokens vs `deep` (`[-441.3, -141.2]`) at `0.877x` hybrid projected cost.
+
+### 4. Real-World Public SEC Filings Suite (FinanceBench 20-PDF / 2,954-Page Stress Test)
+
+Reproduce locally with `python scripts/setup_financebench.py` (downloads 20 public `patronus-ai/financebench` SEC 10-K, 10-Q, 8-K, and earnings filings totaling 2,954 pages into gitignored `.rag/financebench/pdfs/`, including same-company multi-year and multi-form distractors across 3M, Amcor, Best Buy, Johnson & Johnson, and Pfizer; indexed into 15,415 nodes / 22.58 MB float32 vectors in `.rag/financebench/fb20.sqlite3`). Document Card routing achieves **70/72 (97.2%) top-1**, **71/72 (98.6%) top-3**, and **54/54 (100.0%) pinning precision** (zero bad pins).
+
+#### 4a. Full 72-Question Offline Retrieval and Routing (`eval/financebench_20_all.jsonl`)
+
+From `eval/results_financebench_offline/report.md` (15,415 vectors, `BAAI/bge-small-en-v1.5`, config SHA `c693c90d686d7843`):
+
+| Mode | Evidence recall | Complete coverage | `metrics-generated` | `domain-relevant` | `novel-generated` | Escalation rate | Mean packed tok | Warm p50 ms | Warm p95 ms | Projected cost ratio vs `hybrid` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `dense` | 0.306 | 21/72 (29.2%) | 0/5 (0.0%) | 8/40 (20.0%) | 13/27 (48.1%) | 0.0% | 2296.7 | 311.1 | 825.3 | 1.023x |
+| `hybrid` | 0.521 | 36/72 (50.0%) | 1/5 (20.0%) | 19/40 (47.5%) | 16/27 (59.3%) | 0.0% | 2165.8 | 159.5 | 313.2 | 1.000x |
+| `adaptive` | 0.590 | 39/72 (54.2%) | 3/5 (60.0%) | 20/40 (50.0%) | 16/27 (59.3%) | 61.1% | 3302.9 | 299.4 | 628.9 | 1.399x |
+
+Paired bootstrap 95% CIs (5,000 resamples): `adaptive` beats `dense` by `+25.0` percentage points in complete coverage (`[+12.5%, +37.5%]`, 22 won / 4 lost / 46 tied) and `+28.5` percentage points in evidence recall (`[+16.0%, +40.3%]`, 27 won / 4 lost / 41 tied), and improves over the SEC-hardened `hybrid` baseline by `+6.9` percentage points in evidence recall (`[+0.0%, +14.6%]`, 10 won / 2 lost / 60 tied) at `1.399x` hybrid projected cost and `299.4 ms` warm p50 latency.
+
+#### 4b. Live OpenAI `gpt-4o-mini` Recorded-Cassette Benchmark (`eval/financebench_20_live30.jsonl`, N = 25 stratified)
+
+From `eval/results_financebench_live/report.md` (live OpenAI `gpt-4o-mini-2024-07-18`, 70 unique HTTP calls, 242,857 input tokens with 4,224 cached, 8,350 output tokens; exact billed spend `$0.0411` for the final cassette and `$0.0798` combined across the initial bug-discovery pass and final run, well inside the `$1.50` cap):
+
+| Mode | Evidence recall | Complete coverage | Live supported accuracy | Citation validity | False answers | Mean live USD | Live cost ratio vs `hybrid` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `dense` | 0.240 | 6/25 (24.0%) | 5/25 (20.0%) | 100.0% | 0.0% | $0.000517 | 1.000x |
+| `hybrid` | 0.580 | 13/25 (52.0%) | 6/25 (24.0%) | 100.0% | 0.0% | $0.000517 | 1.000x |
+| `adaptive` | 0.680 | 15/25 (60.0%) | 7/25 (28.0%) | 100.0% | 0.0% | $0.000746 | 1.443x |
+
+On the 25 stratified SEC questions, `adaptive` beats `dense` by `+36.0` percentage points in complete evidence coverage (`95% CI [+12.0%, +60.0%]`, 11 won / 2 lost / 12 tied) and achieves `28.0%` strict verbatim-cited live accuracy (`100.0%` citation validity, `0.0%` false answers, `1.443x` `hybrid` live USD spend). Remaining misses on covered filings come primarily from split balance-sheet row blocks (where retrieving Current Assets without Current Liabilities causes `gpt-4o-mini` to abstain rather than fabricate a ratio) and small-model multi-step accounting errors.
+
+Replay the exact recorded live `gpt-4o-mini` run offline at `$0` with no API key (`94` cassette hits, `0` misses):
+
+```bash
+RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_PLANNER_MODEL=gpt-4o-mini \
+  rag eval --dataset ./eval/financebench_20_live30.jsonl \
+  --db ./.rag/financebench/fb20.sqlite3 \
+  --modes dense,hybrid,adaptive \
+  --replay-cassettes ./eval/results_financebench_live/live.cassette.jsonl \
+  --out ./eval/results_financebench_replay
+```

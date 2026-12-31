@@ -19,6 +19,7 @@ _PERIOD_YEAR_RE = re.compile(
     re.IGNORECASE,
 )
 _YEAR_QUERY_RE = re.compile(r"(?<!\d)(?:fy|cy|q[1-4])?[\s'’]?(19[5-9]\d|20\d\d)(?!\d)", re.IGNORECASE)
+_SHORT_FY_RE = re.compile(r"(?<!\d)(?:fy|cy|q[1-4])[\s'’]?(\d{2})(?!\d)", re.IGNORECASE)
 _SHORT_QY_RE = re.compile(r"(?<!\d)q[1-4][\s'’](\d{2})(?!\d)", re.IGNORECASE)
 _SPLIT_NAME_RE = re.compile(
     r"[_\-.\s]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])"
@@ -50,8 +51,11 @@ _NOT_NAMES = frozenset(
     over about roughly total net give tell provide identify state answer
     standard enterprise section appendix exhibit annex schedule table article
     rider amendment note policy document report manual agreement specification
+    free cash net gross total operating income revenue sales assets debt equity
+    margin ratio flow flows statement statements balance sheet fiscal quarter
     """.split()
 )
+_PERIOD_TOKEN_RE = re.compile(r"^(?:fy|cy|q[1-4])[\s'’]?\d{2,4}$", re.IGNORECASE)
 
 
 def filename_words(path: str | Path) -> str:
@@ -67,7 +71,7 @@ def extract_years(text: str) -> list[int]:
 
 def extract_query_years(query: str) -> list[int]:
     found = {int(y) for y in _YEAR_QUERY_RE.findall(query)}
-    for short in _SHORT_QY_RE.findall(query):
+    for short in _SHORT_QY_RE.findall(query) + _SHORT_FY_RE.findall(query):
         yr = int(short)
         found.add(yr + (1900 if yr >= 50 else 2000))
     return sorted(found)
@@ -83,7 +87,7 @@ def extract_query_name_terms(query: str) -> list[str]:
         if len(clean) < 2:
             continue
         low = clean.lower()
-        if low in _NOT_NAMES:
+        if low in _NOT_NAMES or _PERIOD_TOKEN_RE.match(low):
             continue
         is_hebrew = bool(_HEBREW_RE.search(clean))
         if is_hebrew:
@@ -146,6 +150,25 @@ class RoutedDocument:
     matched_years: list[int]
 
 
+_QUARTER_QUERY_RE = re.compile(
+    r"\b(?:q([1-4])|([1-4])q|(first|second|third|fourth)\s+quarter)\b", re.IGNORECASE
+)
+_QUARTER_WORD_MAP = {"first": "1", "second": "2", "third": "3", "fourth": "4"}
+_FORM_QUERY_RE = re.compile(r"\b(10[\s-]?k|10[\s-]?q|8[\s-]?k|earnings)\b", re.IGNORECASE)
+
+
+def _extract_query_quarters_and_forms(query: str) -> tuple[set[str], set[str]]:
+    quarters: set[str] = set()
+    for m in _QUARTER_QUERY_RE.finditer(query):
+        qnum = m.group(1) or m.group(2) or _QUARTER_WORD_MAP.get((m.group(3) or "").lower())
+        if qnum:
+            quarters.add(f"q{qnum}")
+    forms: set[str] = set()
+    for f in _FORM_QUERY_RE.findall(query):
+        forms.add(re.sub(r"[\s-]+", "", f.lower()))
+    return quarters, forms
+
+
 def rank_document_cards(
     query: str,
     cards: Sequence[DocumentCard],
@@ -153,18 +176,26 @@ def rank_document_cards(
     name_bonus: float = 2.0,
     year_bonus: float = 1.0,
 ) -> list[RoutedDocument]:
-    """Ranks document cards using normalized BM25 + IDF-weighted rare capitalized names + year match."""
+    """Ranks document cards using BM25 + IDF-weighted rare names + primary/comparative year + form/quarter."""
     if not cards:
         return []
 
     q_names = extract_query_name_terms(query)
     q_years = set(extract_query_years(query))
+    q_quarters, q_forms = _extract_query_quarters_and_forms(query)
     n_docs = len(cards)
 
     # Precompute document frequency of each query name term across cards
     card_tokens: dict[str, set[str]] = {}
+    card_primary_years: dict[str, set[int]] = {}
+    card_meta_low: dict[str, str] = {}
     for c in cards:
         card_tokens[c.doc_id] = set(_WORD_PARTS_RE.findall(c.card_text.lower()))
+        # Prefer filename year (e.g. 3M_2022_10K -> 2022) over PDF title filing date (e.g. filed 02/08/2023)
+        fn_years = set(extract_years(c.filename_words))
+        prim = fn_years if fn_years else (set(extract_years(c.title)) or set(c.covered_years))
+        card_primary_years[c.doc_id] = prim
+        card_meta_low[c.doc_id] = re.sub(r"[\s\-_]+", "", f"{c.filename_words} {c.title}".lower())
 
     name_idf: dict[str, float] = {}
     for nm in q_names:
@@ -195,10 +226,36 @@ def rank_document_cards(
                 matched_idf += name_idf.get(nm, 0.0)
 
         n_score = (matched_idf / total_idf) if total_idf > 1e-9 else 0.0
-        matched_years = sorted(q_years & set(c.covered_years))
-        y_score = (len(matched_years) / len(q_years)) if q_years else 0.0
 
-        total = norm_b + (name_bonus * n_score) + (year_bonus * y_score)
+        # Distinguish primary filing year (1.0 weight) from comparative prior-year cover mentions (0.35)
+        prim_years = card_primary_years[c.doc_id]
+        matched_prim = sorted(q_years & prim_years)
+        matched_any = sorted(q_years & set(c.covered_years))
+        if q_years:
+            if matched_prim:
+                y_score = len(matched_prim) / len(q_years)
+            elif matched_any:
+                y_score = 0.35 * (len(matched_any) / len(q_years))
+            else:
+                y_score = 0.0
+        else:
+            y_score = 0.0
+
+        # Quarter and SEC form disambiguation (e.g. FY2022 -> 10K; Q2 2023 -> 2023Q2 10Q)
+        meta_compact = card_meta_low[c.doc_id]
+        form_bonus = 0.0
+        if q_quarters:
+            if any(q in meta_compact for q in q_quarters):
+                form_bonus += 0.90
+            elif "10q" in meta_compact or "earnings" in meta_compact:
+                form_bonus += 0.25
+        elif q_forms:
+            if any(f in meta_compact for f in q_forms):
+                form_bonus += 0.70
+        elif q_years and "10k" in meta_compact:
+            form_bonus += 0.45
+
+        total = norm_b + (name_bonus * n_score) + (year_bonus * y_score) + form_bonus
         if total > 0.0:
             ranked.append(
                 RoutedDocument(
@@ -209,7 +266,7 @@ def rank_document_cards(
                     name_score=round(n_score, 4),
                     year_score=round(y_score, 4),
                     matched_names=matched_names,
-                    matched_years=matched_years,
+                    matched_years=matched_prim or matched_any,
                 )
             )
 
@@ -232,14 +289,25 @@ def select_document_route(
         return [r.doc_id for r in ranked[:route_docs]], "pinned"
 
     if route_mode == "auto":
-        # Hard-pin to one document only when BOTH a rare entity name AND a year match
-        # and the runner-up is clearly behind; otherwise soft-boost so multi-doc queries stay open.
-        runner_up_score = ranked[1].score if len(ranked) > 1 else 0.0
+        # Hard-pin to one document when BOTH a rare entity name AND a year match and either:
+        # (a) runner-up is clearly behind overall score, OR
+        # (b) top1 uniquely owns the primary filing year (year_score >= 0.90) while runner-up lacks
+        #     either the same rare company name or that primary year.
+        runner_up = ranked[1] if len(ranked) > 1 else None
+        runner_up_score = runner_up.score if runner_up is not None else 0.0
+        unique_year_owner = (
+            top1.year_score >= 0.90
+            and (
+                runner_up is None
+                or runner_up.year_score < 0.50
+                or (top1.name_score >= 0.50 and runner_up.name_score < top1.name_score * 0.65)
+            )
+        )
         if (
             top1.matched_names
             and top1.matched_years
-            and top1.name_score >= 0.50
-            and runner_up_score < top1.score * route_sure
+            and top1.name_score >= 0.45
+            and (runner_up_score < top1.score * route_sure or unique_year_owner)
         ):
             return [top1.doc_id], "pinned"
 

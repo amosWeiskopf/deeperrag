@@ -45,6 +45,8 @@ class ChunkingConfig(BaseModel):
     llm_summaries_enabled: bool = False
     row_level_tables: bool = True
     row_level_min_rows: int = 4
+    row_level_max_rows: int = 10
+    large_table_row_group_size: int = 12
     ocr_enabled: bool = False
     ocr_backend: Literal["docling", "tesseract", "auto"] = "docling"
     ocr_docling_engine: Literal["auto", "rapidocr", "easyocr", "tesseract"] = "auto"
@@ -126,7 +128,7 @@ class BudgetConfig(BaseModel):
     planner_max_input_tokens: int = 800
     planner_max_output_tokens: int = 128
     answer_max_calls: int = 1
-    answer_max_output_tokens: int = 512
+    answer_max_output_tokens: int = 768
     total_generation_input_tokens: int = 8000
     deadline_seconds: float = 30.0
     max_cost_usd: float | None = None

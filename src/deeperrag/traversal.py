@@ -21,6 +21,12 @@ from deeperrag.models import (
     ScopeFilter,
 )
 from deeperrag.providers.base import ChatMessage, ChatModel, Embedder
+from deeperrag.query_enhance import (
+    STATEMENT_SEARCH_QUERIES,
+    STATEMENT_TARGETS,
+    infer_statement_targets,
+    score_statement_span,
+)
 from deeperrag.retrieval import reciprocal_rank_fusion
 from deeperrag.routing import check_evidence
 from deeperrag.store import IndexStore
@@ -205,6 +211,7 @@ def expand_locally(
     allow_planner: bool = True,
     reserved_answer_input_tokens: int = 4000,
     force_deep: bool = False,
+    routed_doc_ids: Sequence[str] | None = None,
 ) -> ExpansionResult:
     """Runs bounded deterministic tree/graph traversal, with at most 1 optional planner fallback."""
     evidence_by_span: dict[str, EvidenceSpan] = {ev.span_id: ev for ev in initial_evidence}
@@ -294,7 +301,7 @@ def expand_locally(
         budget.consume_round()
         added_this_round = 0
 
-        # Priority 1: Direct gap targets (explicit cross_ref, incoming overrides, definitions, split tables)
+        # Priority 1a: Direct explicit links (cross_ref, incoming overrides, definitions)
         for gap in current_gaps:
             if budget.remaining_node_reads() <= 0:
                 stop_reason = "node_read_limit"
@@ -303,59 +310,149 @@ def expand_locally(
                 added_this_round += fetch_node_leaves(gap.target_node_id, gap.reason_code)
             elif gap.gap_type == GapType.MISSING_DEFINITION and gap.target_node_id:
                 added_this_round += fetch_node_leaves(gap.target_node_id, "definition")
-            elif gap.gap_type == GapType.INCOMPLETE_TABLE_OR_BOUNDARY:
+
+        # Priority 1b: Targeted primary SEC financial statement lookup (runs BEFORE split-table expansion
+        # so broad MD&A table siblings can never starve primary balance sheet / income / cash-flow retrieval).
+        stmt_targets = infer_statement_targets(question)
+        if stmt_targets and budget.remaining_node_reads() > 0:
+            candidate_doc_ids: list[str] = []
+            if scope is not None and scope.doc_ids:
+                candidate_doc_ids = list(scope.doc_ids[:2])
+            elif routed_doc_ids:
+                candidate_doc_ids = list(routed_doc_ids[:2])
+            else:
+                seen_d: list[str] = []
+                for ev in initial_evidence[:8]:
+                    if ev.doc_id not in seen_d:
+                        seen_d.append(ev.doc_id)
+                candidate_doc_ids = seen_d[:2]
+
+            need_cover = "cover_securities" in stmt_targets
+            table_pool = (
+                store.list_statement_candidate_spans(
+                    candidate_doc_ids, scope=scope, include_cover=need_cover, limit_per_doc=400
+                )
+                if candidate_doc_ids
+                else []
+            )
+            primary_doc_id = candidate_doc_ids[0] if candidate_doc_ids else None
+            for st_key in stmt_targets[:3]:
+                if budget.remaining_node_reads() <= 0:
+                    break
+                best_existing = max(
+                    (score_statement_span(ev, st_key) for ev in evidence_by_span.values()),
+                    default=0.0,
+                )
+                scored_cands: list[tuple[float, float, EvidenceSpan]] = []
+                for sp0 in table_pool:
+                    if sp0.node_id in visited_nodes:
+                        continue
+                    sc = score_statement_span(sp0, st_key)
+                    if sc >= 2.0:
+                        # Strongly prefer Rank #1 routed document over secondary candidate docs
+                        doc_rank_bonus = 2.0 if (primary_doc_id and sp0.doc_id == primary_doc_id) else 0.0
+                        scored_cands.append((sc + doc_rank_bonus, sc, sp0))
+                scored_cands.sort(key=lambda item: (-item[0], item[2].order_index))
+                # Only skip if we ALREADY have a primary statement at least as strong as the best pool hit
+                if scored_cands and best_existing >= max(4.0, scored_cands[0][1]):
+                    continue
+                if not scored_cands and best_existing >= 2.0:
+                    continue
+                picked_nids: list[str] = []
+                picked_pages: set[tuple[str, int | None]] = set()
+                for _, _, sp0 in scored_cands:
+                    if sp0.node_id in picked_nids:
+                        continue
+                    # Pick up to 2 spans from the best matching primary statement (same page)
+                    if len(picked_pages) >= 1 and (sp0.doc_id, sp0.start_page) not in picked_pages and len(picked_nids) >= 1:
+                        continue
+                    picked_nids.append(sp0.node_id)
+                    picked_pages.add((sp0.doc_id, sp0.start_page))
+                    if len(picked_nids) >= 2:
+                        break
+                if not picked_nids and best_existing < 2.0:
+                    # Fallback to hybrid search if SQL table scan found nothing
+                    st_hits = navigator.search_nodes(
+                        STATEMENT_SEARCH_QUERIES[st_key], scope, k=6, node_types={"leaf"}
+                    )
+                    for sh in st_hits:
+                        if sh.node_id in visited_nodes:
+                            continue
+                        sh_spans = store.get_evidence_spans_for_nodes([sh.node_id], scope).get(sh.node_id, [])
+                        if sh_spans and score_statement_span(sh_spans[0], st_key) >= 2.0:
+                            picked_nids.append(sh.node_id)
+                            if len(picked_nids) >= 2:
+                                break
+                for nid in picked_nids:
+                    added_this_round += fetch_node_leaves(nid, "statement_lookup")
+
+        # Priority 1c: Split-table siblings and boundary continuations (strictly bounded so they never starve budget)
+        table_sib_reads_this_round = 0
+        for gap in current_gaps:
+            if budget.remaining_node_reads() <= 0 or table_sib_reads_this_round >= 4:
+                break
+            if gap.gap_type == GapType.INCOMPLETE_TABLE_OR_BOUNDARY:
                 if gap.target_node_id:
-                    added_this_round += fetch_node_leaves(gap.target_node_id, gap.reason_code)
-                if gap.source_node_id:
-                    # Fetch all sibling row-groups of the same split table
+                    got = fetch_node_leaves(gap.target_node_id, gap.reason_code)
+                    added_this_round += got
+                    table_sib_reads_this_round += got
+                if gap.source_node_id and table_sib_reads_this_round < 4:
                     src_spans = store.get_evidence_spans_for_nodes([gap.source_node_id], scope).get(
                         gap.source_node_id, []
                     )
+                    sibs_for_table = 0
                     for ssp in src_spans:
                         if ssp.is_table and ssp.table_id:
                             for sib in store.get_table_sibling_spans(ssp.table_id, scope):
-                                added_this_round += fetch_node_leaves(sib.node_id, "table_sibling")
+                                if sibs_for_table >= 2 or table_sib_reads_this_round >= 4 or budget.remaining_node_reads() <= 0:
+                                    break
+                                got = fetch_node_leaves(sib.node_id, "table_sibling")
+                                added_this_round += got
+                                sibs_for_table += got
+                                table_sib_reads_this_round += got
 
-        # Priority 2: Separate sub-queries for missing slots / comparison operands over internal nodes + leaves
-        missing_slot_gaps = [g for g in current_gaps if g.gap_type == GapType.MISSING_SLOT]
-        for mg in missing_slot_gaps[:3]:
+        # Priority 2: Targeted sub-queries for missing slots / comparison operands (bounded for low latency)
+        missing_slot_gaps = [
+            g
+            for g in current_gaps
+            if g.gap_type == GapType.MISSING_SLOT and g.reason_code != "missing_statement"
+        ]
+        for mg in missing_slot_gaps[:2]:
             if budget.remaining_node_reads() <= 0:
                 break
-            sub_q = f"{mg.missing_item} {' '.join(requirements.attributes[:4])}".strip()
-            # Search internal sections/tables first, then descend into matching children
-            sec_hits = navigator.search_nodes(
-                sub_q,
-                scope,
-                k=trav_cfg.search_nodes_k,
-                node_types={"section", "subsection", "table"},
-            )
-            actions.append(
-                {
-                    "action": "search_nodes:internal",
-                    "query": sub_q,
-                    "hits": [h.node_id for h in sec_hits[:4]],
-                }
-            )
-            for sh in sec_hits[:2]:
-                children = navigator.get_children(sh.node_id, scope, limit=trav_cfg.children_limit)
-                # Score children lexically against the missing item
-                miss_low = mg.missing_item.lower()
-                children.sort(
-                    key=lambda c: (
-                        -(1 if miss_low in f"{c.title} {c.summary}".lower() else 0),
-                        c.order_index,
-                    )
-                )
-                for ch in children[:2]:
-                    added_this_round += fetch_node_leaves(ch.node_id, "section_descent")
             # Direct targeted leaf lookup on the exact missing entity/operand alone so ubiquitous
             # query attributes never dilute its IDF across distractor documents.
-            exact_hits = navigator.search_nodes(mg.missing_item, scope, k=3, node_types={"leaf"})
+            exact_hits = navigator.search_nodes(mg.missing_item, scope, k=4, node_types={"leaf"})
+            slot_added = 0
             for lh in exact_hits[:2]:
-                added_this_round += fetch_node_leaves(lh.node_id, "operand_lookup")
-            leaf_hits = navigator.search_nodes(sub_q, scope, k=2, node_types={"leaf"})
-            for lh in leaf_hits[:1]:
-                added_this_round += fetch_node_leaves(lh.node_id, "operand_lookup")
+                slot_added += fetch_node_leaves(lh.node_id, "operand_lookup")
+            added_this_round += slot_added
+            if slot_added == 0 and budget.remaining_node_reads() > 0:
+                sub_q = f"{mg.missing_item} {' '.join(requirements.attributes[:4])}".strip()
+                sec_hits = navigator.search_nodes(
+                    sub_q,
+                    scope,
+                    k=trav_cfg.search_nodes_k,
+                    node_types={"section", "subsection", "table"},
+                )
+                actions.append(
+                    {
+                        "action": "search_nodes:internal",
+                        "query": sub_q,
+                        "hits": [h.node_id for h in sec_hits[:4]],
+                    }
+                )
+                for sh in sec_hits[:2]:
+                    children = navigator.get_children(sh.node_id, scope, limit=trav_cfg.children_limit)
+                    miss_low = mg.missing_item.lower()
+                    children.sort(
+                        key=lambda c: (
+                            -(1 if miss_low in f"{c.title} {c.summary}".lower() else 0),
+                            c.order_index,
+                        )
+                    )
+                    for ch in children[:2]:
+                        added_this_round += fetch_node_leaves(ch.node_id, "section_descent")
 
         # Priority 2b: Cross-document clue chaining (SAG2-style multi-hop bridging without LLM calls)
         # Run only when a bridging clue gap or unresolved multi-hop gap exists (skip if Priority 1 already closed gaps).

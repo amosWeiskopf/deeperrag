@@ -162,12 +162,35 @@ def parse_pdf(
                 flags.append("garbled_encoding")
                 flagged_pages.setdefault("garbled_encoding", []).append(phys_page)
 
-            # Extract ruled tables with PyMuPDF, then borderless whitespace-aligned tables
+            # Extract boxed ruled tables with PyMuPDF ONLY when the page has vertical column lines or cell boxes
+            # (horizontal-only SEC underline rules are handled 50x faster and cleaner by detect_borderless_tables).
             table_rects: list[fitz.Rect] = []
             page_tables: list[dict[str, Any]] = []
             try:
-                has_ruled_drawings = len(page.get_drawings()) >= 4
-                finder = page.find_tables() if has_ruled_drawings else None
+                drawings = page.get_drawings()
+                max_cell_w = float(page.rect.width) * 0.52
+                verts = 0
+                horiz = 0
+                unfilled_boxes = 0
+                for d in drawings:
+                    r = d.get("rect")
+                    if r is None:
+                        continue
+                    w, h = float(r.width), float(r.height)
+                    # Require true vertical+horizontal grid lines or unfilled cell boxes (exclude shaded SEC stripes/fills)
+                    if h >= 18.0 and w <= 2.0:
+                        verts += 1
+                    elif w >= 60.0 and h <= 2.0:
+                        horiz += 1
+                    elif (
+                        d.get("fill") is None
+                        and d.get("color") is not None
+                        and 25.0 <= w <= max_cell_w
+                        and 14.0 <= h <= 45.0
+                    ):
+                        unfilled_boxes += 1
+                has_ruled_grid = (verts >= 4 and horiz >= 4) or unfilled_boxes >= 6
+                finder = page.find_tables() if has_ruled_grid else None
                 for tbl in (finder.tables if finder is not None else []):
                     data = tbl.extract() or []
                     cleaned_rows = [
@@ -216,6 +239,8 @@ def parse_pdf(
                                 "y1": float(rect.y1),
                                 "headers": btbl.headers,
                                 "rows": btbl.rows,
+                                "caption": btbl.caption,
+                                "units": btbl.units,
                                 "unreliable": btbl.unreliable,
                             }
                         )
@@ -423,14 +448,14 @@ def parse_pdf(
             for _, item_kind, item in items:
                 if item_kind == "table":
                     flush_paragraph()
-                    caption = ""
-                    units = ""
-                    if blocks and blocks[-1].kind == "paragraph" and len(blocks[-1].text) <= 180:
+                    caption = str(item.get("caption") or "")
+                    units = str(item.get("units") or "")
+                    if not caption and blocks and blocks[-1].kind == "paragraph" and len(blocks[-1].text) <= 180:
                         prev_t = blocks[-1].text
                         if re.search(r"\b(table|schedule|summary|financial|revenue|statement)\b", prev_t, re.I) or _UNIT_LINE_RE.search(prev_t):
                             caption = prev_t
                             um = _UNIT_LINE_RE.search(prev_t)
-                            if um:
+                            if um and not units:
                                 units = um.group(1).strip()
                     # Stitch multi-page continuation table with identical column headers
                     if (

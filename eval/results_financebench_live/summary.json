@@ -1,0 +1,417 @@
+{
+  "metadata": {
+    "dataset_path": "/home/amos/amos_projects/deeperrag/eval/financebench_20_live30.jsonl",
+    "dataset_sha256": "e2688f850254a502da4eb43c13a5e76874594b22716992fb02a2d5f674db9b3f",
+    "config_sha256": "999203e835847e3f3633803b03170d7fc652d4fb02de3f2dd4b288981e62c7f7",
+    "corpus_sha256": "a865265f8b9edc6a773eb2179e2be3970fa8c588ef76b04d9e2708ce4511128c",
+    "embedding_model": "BAAI/bge-small-en-v1.5",
+    "tokenizer_id": "tiktoken:cl100k_base",
+    "adapter_type": "live",
+    "cassette_mode": "record",
+    "cassette_hits": 24,
+    "cassette_misses": 70,
+    "answer_model": "gpt-4o-mini",
+    "planner_model": "gpt-4o-mini",
+    "python_version": "3.12.13",
+    "cpu_count": 24,
+    "response_cache_enabled": false
+  },
+  "modes": {
+    "dense": {
+      "sample_size": 25,
+      "answerable_n": 25,
+      "unanswerable_n": 0,
+      "hard_n": 25,
+      "evidence_recall_mean": 0.24,
+      "complete_coverage_count": 6,
+      "complete_coverage_pct": 24.0,
+      "hard_complete_coverage_count": 6,
+      "hard_complete_coverage_pct": 24.0,
+      "escalation_count": 0,
+      "escalation_rate_pct": 0.0,
+      "direct_fast_path_count": 0,
+      "direct_fast_path_pct": 0.0,
+      "mean_packed_tokens": 2294.6,
+      "mean_input_tokens": 3060.8,
+      "mean_output_tokens": 96.4,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 341,
+      "mean_llm_calls": 1.0,
+      "warm_p50_ms": 2421.24,
+      "warm_p95_ms": 4180.53,
+      "retrieval_p50_ms": 351.08,
+      "retrieval_p95_ms": 1455.13,
+      "cold_sample_size": 6,
+      "cold_p50_ms": 7784.14,
+      "cold_p95_ms": 12215.81,
+      "failure_taxonomy": {
+        "citation_validation_reject": 1,
+        "false_abstention": 2,
+        "packing_drop": 2,
+        "retrieval_miss": 17
+      },
+      "live_metrics": {
+        "supported_accuracy_count": 5,
+        "supported_accuracy_pct": 20.0,
+        "hard_supported_accuracy_count": 5,
+        "hard_supported_accuracy_pct": 20.0,
+        "false_answers_count": 0,
+        "false_answers_pct": 0.0,
+        "correct_abstentions_count": 0,
+        "correct_abstentions_pct": 0.0,
+        "citation_validity_pct": 100.0,
+        "mean_live_cost_usd": 0.00051696,
+        "mean_fast_live_cost_usd": 0.00051696,
+        "mean_escalated_live_cost_usd": 0.0,
+        "cost_per_correct_supported_usd": 0.0025848
+      },
+      "simulated_cost_estimate": {
+        "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
+        "pricing_model": "gpt-4o-mini",
+        "mean_usd": 0.00051696,
+        "mean_fast_usd": 0.00051696,
+        "mean_escalated_usd": 0.0,
+        "decomposition_check_usd": 0.00051696,
+        "decomposition_delta_usd": 0.0
+      },
+      "by_category": {
+        "domain-relevant": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 0,
+          "complete_coverage_pct": 0.0,
+          "mean_evidence_recall": 0.0,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 2489.4
+        },
+        "metrics-generated": {
+          "n": 5,
+          "answerable_n": 5,
+          "complete_coverage_count": 0,
+          "complete_coverage_pct": 0.0,
+          "mean_evidence_recall": 0.0,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 1778.8
+        },
+        "novel-generated": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 6,
+          "complete_coverage_pct": 60.0,
+          "mean_evidence_recall": 0.6,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 2357.6
+        }
+      }
+    },
+    "hybrid": {
+      "sample_size": 25,
+      "answerable_n": 25,
+      "unanswerable_n": 0,
+      "hard_n": 25,
+      "evidence_recall_mean": 0.58,
+      "complete_coverage_count": 13,
+      "complete_coverage_pct": 52.0,
+      "hard_complete_coverage_count": 13,
+      "hard_complete_coverage_pct": 52.0,
+      "escalation_count": 0,
+      "escalation_rate_pct": 0.0,
+      "direct_fast_path_count": 0,
+      "direct_fast_path_pct": 0.0,
+      "mean_packed_tokens": 2173.6,
+      "mean_input_tokens": 2935.6,
+      "mean_output_tokens": 132.6,
+      "kv_cache_hit_rate_pct": 1.4,
+      "total_folded_tokens_saved": 835,
+      "mean_llm_calls": 1.0,
+      "warm_p50_ms": 2393.87,
+      "warm_p95_ms": 5368.95,
+      "retrieval_p50_ms": 329.11,
+      "retrieval_p95_ms": 730.91,
+      "cold_sample_size": 6,
+      "cold_p50_ms": 7511.14,
+      "cold_p95_ms": 11399.78,
+      "failure_taxonomy": {
+        "citation_validation_reject": 3,
+        "false_abstention": 6,
+        "packing_drop": 2,
+        "retrieval_miss": 10
+      },
+      "live_metrics": {
+        "supported_accuracy_count": 6,
+        "supported_accuracy_pct": 24.0,
+        "hard_supported_accuracy_count": 6,
+        "hard_supported_accuracy_pct": 24.0,
+        "false_answers_count": 0,
+        "false_answers_pct": 0.0,
+        "correct_abstentions_count": 0,
+        "correct_abstentions_pct": 0.0,
+        "citation_validity_pct": 100.0,
+        "mean_live_cost_usd": 0.00051681,
+        "mean_fast_live_cost_usd": 0.00051681,
+        "mean_escalated_live_cost_usd": 0.0,
+        "cost_per_correct_supported_usd": 0.00215337
+      },
+      "simulated_cost_estimate": {
+        "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
+        "pricing_model": "gpt-4o-mini",
+        "mean_usd": 0.00051988,
+        "mean_fast_usd": 0.00051988,
+        "mean_escalated_usd": 0.0,
+        "decomposition_check_usd": 0.00051988,
+        "decomposition_delta_usd": 0.0
+      },
+      "by_category": {
+        "domain-relevant": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 5,
+          "complete_coverage_pct": 50.0,
+          "mean_evidence_recall": 0.6,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 2564.6
+        },
+        "metrics-generated": {
+          "n": 5,
+          "answerable_n": 5,
+          "complete_coverage_count": 1,
+          "complete_coverage_pct": 20.0,
+          "mean_evidence_recall": 0.3,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 1761.2
+        },
+        "novel-generated": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 7,
+          "complete_coverage_pct": 70.0,
+          "mean_evidence_recall": 0.7,
+          "escalation_count": 0,
+          "escalation_pct": 0.0,
+          "mean_packed_tokens": 1988.7
+        }
+      }
+    },
+    "adaptive": {
+      "sample_size": 25,
+      "answerable_n": 25,
+      "unanswerable_n": 0,
+      "hard_n": 25,
+      "evidence_recall_mean": 0.68,
+      "complete_coverage_count": 15,
+      "complete_coverage_pct": 60.0,
+      "hard_complete_coverage_count": 15,
+      "hard_complete_coverage_pct": 60.0,
+      "escalation_count": 17,
+      "escalation_rate_pct": 68.0,
+      "direct_fast_path_count": 0,
+      "direct_fast_path_pct": 0.0,
+      "mean_packed_tokens": 3514.3,
+      "mean_input_tokens": 4491.6,
+      "mean_output_tokens": 140.8,
+      "kv_cache_hit_rate_pct": 3.76,
+      "total_folded_tokens_saved": 1740,
+      "mean_llm_calls": 1.04,
+      "warm_p50_ms": 2273.07,
+      "warm_p95_ms": 5165.87,
+      "retrieval_p50_ms": 385.3,
+      "retrieval_p95_ms": 857.98,
+      "cold_sample_size": 6,
+      "cold_p50_ms": 5769.33,
+      "cold_p95_ms": 9179.86,
+      "failure_taxonomy": {
+        "citation_validation_reject": 4,
+        "false_abstention": 6,
+        "missed_escalation": 1,
+        "packing_drop": 2,
+        "traversal_stall": 7
+      },
+      "live_metrics": {
+        "supported_accuracy_count": 7,
+        "supported_accuracy_pct": 28.0,
+        "hard_supported_accuracy_count": 7,
+        "hard_supported_accuracy_pct": 28.0,
+        "false_answers_count": 0,
+        "false_answers_pct": 0.0,
+        "correct_abstentions_count": 0,
+        "correct_abstentions_pct": 0.0,
+        "citation_validity_pct": 100.0,
+        "mean_live_cost_usd": 0.00074557,
+        "mean_fast_live_cost_usd": 0.00048778,
+        "mean_escalated_live_cost_usd": 0.00086689,
+        "cost_per_correct_supported_usd": 0.00266276
+      },
+      "simulated_cost_estimate": {
+        "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
+        "pricing_model": "gpt-4o-mini",
+        "mean_usd": 0.00075824,
+        "mean_fast_usd": 0.00049738,
+        "mean_escalated_usd": 0.000881,
+        "decomposition_check_usd": 0.00075824,
+        "decomposition_delta_usd": 0.0
+      },
+      "by_category": {
+        "domain-relevant": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 6,
+          "complete_coverage_pct": 60.0,
+          "mean_evidence_recall": 0.7,
+          "escalation_count": 7,
+          "escalation_pct": 70.0,
+          "mean_packed_tokens": 4321.9
+        },
+        "metrics-generated": {
+          "n": 5,
+          "answerable_n": 5,
+          "complete_coverage_count": 3,
+          "complete_coverage_pct": 60.0,
+          "mean_evidence_recall": 0.8,
+          "escalation_count": 4,
+          "escalation_pct": 80.0,
+          "mean_packed_tokens": 3220.4
+        },
+        "novel-generated": {
+          "n": 10,
+          "answerable_n": 10,
+          "complete_coverage_count": 6,
+          "complete_coverage_pct": 60.0,
+          "mean_evidence_recall": 0.6,
+          "escalation_count": 6,
+          "escalation_pct": 60.0,
+          "mean_packed_tokens": 2853.7
+        }
+      }
+    }
+  },
+  "paired_hybrid_vs_adaptive": {
+    "basis": "live_supported_accuracy",
+    "fixed": 2,
+    "regressed": 1,
+    "both_ok": 5,
+    "both_fail": 17,
+    "missed_escalations": 4,
+    "wasted_escalations": 15,
+    "cost_basis": "live_usd",
+    "adaptive_vs_hybrid_cost_ratio": 1.443,
+    "within_1_5x_target": true,
+    "break_even_p_for_1_0x_hybrid": 0.0766,
+    "break_even_p_for_1_5x_hybrid": 0.7582
+  },
+  "bootstrap_95_ci": {
+    "adaptive_vs_dense": {
+      "complete_coverage": {
+        "n": 25,
+        "diff": 0.36,
+        "ci_95_low": 0.12,
+        "ci_95_high": 0.6,
+        "won": 11,
+        "lost": 2,
+        "tied": 12
+      },
+      "evidence_recall": {
+        "n": 25,
+        "diff": 0.44,
+        "ci_95_low": 0.18,
+        "ci_95_high": 0.68,
+        "won": 15,
+        "lost": 2,
+        "tied": 8
+      },
+      "packed_tokens": {
+        "n": 25,
+        "diff": 1219.76,
+        "ci_95_low": 653.855,
+        "ci_95_high": 1767.296,
+        "won": 19,
+        "lost": 6,
+        "tied": 0
+      },
+      "supported_accuracy": {
+        "n": 25,
+        "diff": 0.08,
+        "ci_95_low": -0.08,
+        "ci_95_high": 0.24,
+        "won": 3,
+        "lost": 1,
+        "tied": 21
+      }
+    },
+    "adaptive_vs_hybrid": {
+      "complete_coverage": {
+        "n": 25,
+        "diff": 0.08,
+        "ci_95_low": -0.08,
+        "ci_95_high": 0.24,
+        "won": 3,
+        "lost": 1,
+        "tied": 21
+      },
+      "evidence_recall": {
+        "n": 25,
+        "diff": 0.1,
+        "ci_95_low": -0.06,
+        "ci_95_high": 0.26,
+        "won": 5,
+        "lost": 1,
+        "tied": 19
+      },
+      "packed_tokens": {
+        "n": 25,
+        "diff": 1340.76,
+        "ci_95_low": 830.972,
+        "ci_95_high": 1826.577,
+        "won": 17,
+        "lost": 2,
+        "tied": 6
+      },
+      "supported_accuracy": {
+        "n": 25,
+        "diff": 0.04,
+        "ci_95_low": -0.08,
+        "ci_95_high": 0.16,
+        "won": 2,
+        "lost": 1,
+        "tied": 22
+      }
+    }
+  },
+  "pareto_frontier": [
+    {
+      "mode": "dense",
+      "complete_coverage_pct": 24.0,
+      "hard_complete_coverage_pct": 24.0,
+      "supported_accuracy_pct": 20.0,
+      "mean_packed_tokens": 2294.6,
+      "mean_cost_usd": 0.00051696,
+      "cost_basis": "live_usd",
+      "warm_p95_ms": 4180.53
+    },
+    {
+      "mode": "hybrid",
+      "complete_coverage_pct": 52.0,
+      "hard_complete_coverage_pct": 52.0,
+      "supported_accuracy_pct": 24.0,
+      "mean_packed_tokens": 2173.6,
+      "mean_cost_usd": 0.00051681,
+      "cost_basis": "live_usd",
+      "warm_p95_ms": 5368.95
+    },
+    {
+      "mode": "adaptive",
+      "complete_coverage_pct": 60.0,
+      "hard_complete_coverage_pct": 60.0,
+      "supported_accuracy_pct": 28.0,
+      "mean_packed_tokens": 3514.3,
+      "mean_cost_usd": 0.00074557,
+      "cost_basis": "live_usd",
+      "warm_p95_ms": 5165.87
+    }
+  ],
+  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset /home/amos/amos_projects/deeperrag/eval/financebench_20_live30.jsonl --db .rag/financebench/fb20.sqlite3 --modes dense,hybrid,adaptive"
+}

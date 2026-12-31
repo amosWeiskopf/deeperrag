@@ -31,6 +31,26 @@ from deeperrag.models import (
 SCHEMA_VERSION = "2"
 _FTS_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _FTS_OPERATORS = {"and", "or", "not", "near"}
+_FTS_STOPWORDS = frozenset(
+    """
+    a an the is are was were be been being have has had do does did will would
+    should could can may might must shall of to in for on at by from with about
+    as into like through after over between out against during without before
+    under around among this that these those it its they them their we our you
+    your he she his her who whom whose what which when where why how all any
+    both each few more most other some such no nor not only own same so than
+    too very just also then now here there please give tell show explain answer
+    following question assume analyst using primarily details shown based data
+    relying response information
+    """.split()
+)
+_BOILERPLATE_PREFIX_RE = re.compile(
+    r"(?:assume\s+that\s+you\s+are\s+[^.?!:]+[.?!:]?\s*|"
+    r"answer\s+the\s+following\s+question\s+(?:by\s+)?(?:primarily\s+)?(?:using\s+|relying\s+on\s+)?[^:?]+[:?]\s*|"
+    r"give\s+a\s+response\s+to\s+the\s+question\s+by\s+relying\s+on\s+[^.?!]+[.?!]?\s*|"
+    r"if\s+[a-z\s]+is\s+not\s+a\s+useful\s+metric[^.?!]+[.?!]?\s*)",
+    re.IGNORECASE,
+)
 
 
 class IndexCompatibilityError(RuntimeError):
@@ -137,17 +157,23 @@ class NumpyVectorIndex:
 
 
 def sanitize_fts_query(raw_query: str) -> str:
-    tokens = _FTS_TOKEN_RE.findall(raw_query.lower())
+    stripped = _BOILERPLATE_PREFIX_RE.sub(" ", raw_query)
+    tokens = _FTS_TOKEN_RE.findall(stripped.lower())
     seen: set[str] = set()
     cleaned: list[str] = []
+    fallback: list[str] = []
     for tok in tokens:
         if tok in _FTS_OPERATORS or tok in seen:
             continue
         seen.add(tok)
+        fallback.append(f'"{tok}"')
+        if tok in _FTS_STOPWORDS or (len(tok) == 1 and not tok.isdigit()):
+            continue
         cleaned.append(f'"{tok}"')
-    if not cleaned:
+    final = cleaned if cleaned else fallback
+    if not final:
         return ""
-    return " OR ".join(cleaned[:32])
+    return " OR ".join(final[:32])
 
 
 class IndexStore:
@@ -865,6 +891,40 @@ class IndexStore:
                 used += ev.token_count
         return selected
 
+    def list_statement_candidate_spans(
+        self,
+        doc_ids: Sequence[str],
+        scope: ScopeFilter | None = None,
+        include_cover: bool = False,
+        limit_per_doc: int = 400,
+    ) -> list[EvidenceSpan]:
+        """Returns table spans (and optionally cover-page spans) for specific documents for fast statement matching."""
+        if not doc_ids:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        target_ids = [d for d in doc_ids if allowed is None or d in allowed]
+        if not target_ids:
+            return []
+        cond = "(s.is_table = 1 OR s.start_page = 1)" if include_cover else "s.is_table = 1"
+        results: list[EvidenceSpan] = []
+        for did in target_ids:
+            rows = self._conn.execute(
+                f"""
+                SELECT
+                    s.*, n.heading_path, n.order_index,
+                    d.title AS doc_title, d.source_path, d.doc_version, d.effective_date
+                FROM spans s
+                JOIN nodes n ON n.node_id = s.node_id
+                JOIN documents d ON d.doc_id = s.doc_id
+                WHERE s.doc_id = ? AND {cond}
+                ORDER BY n.order_index ASC
+                LIMIT ?
+                """,
+                (did, limit_per_doc),
+            ).fetchall()
+            results.extend(self._row_to_evidence_span(row) for row in rows)
+        return results
+
     def _row_to_evidence_span(self, row: sqlite3.Row) -> EvidenceSpan:
         return EvidenceSpan(
             span_id=str(row["span_id"]),
@@ -1097,6 +1157,35 @@ class IndexStore:
             if meta is not None:
                 results.append((defn, meta))
         return results
+
+    def list_definitions_for_docs(
+        self, doc_ids: Sequence[str], scope: ScopeFilter | None = None
+    ) -> list[DefinitionRecord]:
+        unique_ids = sorted(set(doc_ids))
+        if not unique_ids:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None:
+            unique_ids = [d for d in unique_ids if d in allowed]
+            if not unique_ids:
+                return []
+        ap = ",".join("?" for _ in unique_ids)
+        rows = self._conn.execute(
+            f"SELECT * FROM definitions WHERE doc_id IN ({ap})", unique_ids
+        ).fetchall()
+        return [
+            DefinitionRecord(
+                def_id=str(r["def_id"]),
+                doc_id=str(r["doc_id"]),
+                revision=int(r["revision"]),
+                term=str(r["term"]),
+                normalized_term=str(r["normalized_term"]),
+                node_id=str(r["node_id"]),
+                span_id=str(r["span_id"]),
+                definition_text=str(r["definition_text"]),
+            )
+            for r in rows
+        ]
 
     def list_all_definitions(self, scope: ScopeFilter | None = None) -> list[DefinitionRecord]:
         allowed = self.resolve_allowed_doc_ids(scope)

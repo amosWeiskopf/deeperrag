@@ -13,8 +13,10 @@ from deeperrag.config import AppConfig, QueryMode
 from deeperrag.query_enhance import (
     apply_page_boost_and_diversity,
     compute_heading_prior_multiplier,
+    compute_statement_table_boost,
     expand_query_with_glossary,
     infer_heading_intents,
+    infer_statement_targets,
 )
 from deeperrag.models import (
     EvidenceCheckResult,
@@ -74,6 +76,7 @@ def retrieve_initial_leaves(
     if mode != "dense" and r.glossary_expansion_enabled:
         bm25_query, glossary_expansions = expand_query_with_glossary(question, r.glossary)
     heading_intents = infer_heading_intents(question) if mode != "dense" else []
+    statement_targets = infer_statement_targets(question) if mode != "dense" else []
 
     # Name/year-aware Document Card routing for multi-document corpora (skip on pure dense baseline)
     if mode != "dense" and r.route_mode != "off" and r.route_docs > 0:
@@ -145,6 +148,10 @@ def retrieve_initial_leaves(
                 boosted_rrf = boosted_rrf * compute_heading_prior_multiplier(
                     sp.heading_path, heading_intents, boost_weight=r.heading_intent_boost
                 )
+            if mode != "dense" and statement_targets:
+                boosted_rrf = boosted_rrf * compute_statement_table_boost(
+                    sp, statement_targets, boost_weight=0.45
+                )
             candidates.append(
                 sp.model_copy(
                     update={
@@ -157,8 +164,9 @@ def retrieve_initial_leaves(
             )
     if mode != "dense":
         candidates.sort(key=lambda sp: (-sp.rrf_score, -sp.dense_score, sp.span_id))
-        # Apply multi-hit page concentration boost and optional per-page diversity cap (skip cap when pinned)
-        eff_page_cap = 0 if route_decision == "pinned" else r.per_page_cap
+        # Apply multi-hit page concentration boost and automatic per-page diversity cap on long multi-page PDFs
+        distinct_pages = {(sp.doc_id, sp.start_page) for sp in candidates[:24] if sp.start_page is not None}
+        eff_page_cap = r.per_page_cap if r.per_page_cap > 0 else (2 if len(distinct_pages) >= 6 else 0)
         candidates = apply_page_boost_and_diversity(
             candidates,
             page_boost_weight=r.page_boost_weight,
@@ -193,6 +201,7 @@ _HIGH_PRIORITY_TRAV_CHANNELS = {
     "traversal:unresolved_cross_reference",
     "traversal:incoming_amendment_unretrieved",
     "traversal:bridging_clue_unretrieved",
+    "traversal:statement_lookup",
     "traversal:definition",
     "traversal:table_sibling",
     "traversal:operand_lookup",
@@ -310,23 +319,35 @@ def pack_original_spans(
             try_add(sp)
 
     # Pass 1b: Preserve linked definitions, cross-ref targets, and incoming amendments already in pool
-    if store is not None and selected:
+    # (Only on adaptive/deep modes so flat dense/hybrid stay clean and fast on large 15k+ node corpora)
+    if store is not None and selected and mode in ("adaptive", "adaptive_no_planner", "deep"):
         cands_by_node: dict[str, list[EvidenceSpan]] = {}
         for sp in by_id.values():
             cands_by_node.setdefault(sp.node_id, []).append(sp)
-        all_defs = store.list_all_definitions(scope)
+        sel_doc_ids = sorted({sp.doc_id for sp in selected})
+        all_defs = store.list_definitions_for_docs(sel_doc_ids, scope)
+        # Skip noisy accounting/10-K glossaries (> 25 auto-extracted terms per doc) in passive packing
+        defs_by_doc: dict[str, list[Any]] = {}
+        for d in all_defs:
+            defs_by_doc.setdefault(d.doc_id, []).append(d)
         for sp in list(selected):
             sp_low = sp.original_text.lower()
-            for defn in all_defs:
-                if defn.doc_id == sp.doc_id and defn.normalized_term in sp_low:
-                    for dsp in cands_by_node.get(defn.node_id, []):
-                        try_add(dsp)
+            doc_defs = defs_by_doc.get(sp.doc_id, [])
+            if len(doc_defs) <= 25:
+                for defn in doc_defs:
+                    if defn.normalized_term in sp_low:
+                        for dsp in cands_by_node.get(defn.node_id, []):
+                            try_add(dsp)
             resolved_pairs, _ = store.get_links_for_node(sp.node_id, scope, direction="both")
             for lnk, target_meta in resolved_pairs:
                 if target_meta is None:
                     continue
                 if lnk.link_type in ("overrides_or_amends", "cross_ref"):
-                    for tsp in cands_by_node.get(target_meta.node_id, []):
+                    matched_tsps = list(cands_by_node.get(target_meta.node_id, []))
+                    if not matched_tsps and target_meta.node_type != "leaf":
+                        for lm in store.get_descendant_leaves(target_meta.node_id, scope, limit=4):
+                            matched_tsps.extend(cands_by_node.get(lm.node_id, []))
+                    for tsp in matched_tsps:
                         try_add(tsp)
 
     # Pass 2: Guarantee all conflicting sides survive packing
@@ -334,13 +355,21 @@ def pack_original_spans(
         if cid in by_id:
             try_add(by_id[cid])
 
-    # Pass 3: Ensure high-priority targeted traversal spans AND top initial hybrid hits survive packing
+    # Pass 3: Balance high-precision surgical traversal spans with top initial hybrid hits
+    # so broad operand/planner traversal enriches rather than evicts strong hybrid hits.
     ordered_all = sorted(by_id.values(), key=_candidate_priority_key)
+    surgical_channels = {
+        "traversal:unresolved_cross_reference",
+        "traversal:incoming_amendment_unretrieved",
+        "traversal:bridging_clue_unretrieved",
+        "traversal:statement_lookup",
+        "traversal:definition",
+    }
     for sp in ordered_all:
-        if sp.source_channel in _HIGH_PRIORITY_TRAV_CHANNELS:
+        if sp.source_channel in surgical_channels:
             try_add(sp)
 
-    # Preserve top-4 initial retrieval spans before exploratory deep-mode summary/neighbor fills
+    # Preserve top-8 initial retrieval spans before secondary traversal fills
     initial_ranked = [
         sp for sp in by_id.values() if not sp.source_channel.startswith("traversal")
     ]
@@ -351,8 +380,10 @@ def pack_original_spans(
     all_required_bound = bool(required_slots) and all(
         bool(check_result.slot_bindings.get(s.slot_id)) for s in required_slots
     )
+    is_long_filing = any((sp.start_page or 0) >= 30 for sp in initial_ranked[:8])
     use_elastic = (
         not disable_elastic
+        and not is_long_filing
         and mode in ("adaptive", "adaptive_no_planner")
         and path_taken == "fast"
         and r.elastic_fast_pack
@@ -370,8 +401,11 @@ def pack_original_spans(
                 break
             try_add(sp)
     else:
-        for sp in initial_ranked[:4]:
+        for sp in initial_ranked[:8]:
             try_add(sp)
+        for sp in ordered_all:
+            if sp.source_channel in _HIGH_PRIORITY_TRAV_CHANNELS:
+                try_add(sp)
         for sp in ordered_all:
             if len(selected) >= max_spans:
                 break

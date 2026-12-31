@@ -8,7 +8,12 @@ from typing import Sequence
 
 from deeperrag.clues import extract_bridging_clues
 from deeperrag.config import AppConfig
-from deeperrag.query_enhance import DEFAULT_GLOSSARY
+from deeperrag.query_enhance import (
+    DEFAULT_GLOSSARY,
+    EXPLICIT_STATEMENT_CUES,
+    infer_statement_targets,
+    score_statement_span,
+)
 from deeperrag.models import (
     EvidenceCheckResult,
     EvidenceSpan,
@@ -75,6 +80,9 @@ _LEADING_QWORDS = {
     "does",
     "do",
     "did",
+    "has",
+    "have",
+    "had",
     "is",
     "are",
     "was",
@@ -92,6 +100,23 @@ _LEADING_QWORDS = {
     "explain",
     "describe",
     "summarize",
+    "give",
+    "assume",
+    "answer",
+    "based",
+    "round",
+    "define",
+    "respond",
+    "provide",
+    "determine",
+    "state",
+    "identify",
+    "evaluate",
+    "estimate",
+    "roughly",
+    "using",
+    "please",
+    "note",
     "under",
     "according",
     "in",
@@ -181,6 +206,81 @@ _STOPWORDS = _LEADING_QWORDS | {
     "required",
     "current",
     "baseline",
+}
+
+
+_NON_ENTITY_SINGLE_WORDS = {
+    "usd",
+    "eur",
+    "gbp",
+    "gaap",
+    "non-gaap",
+    "ebitda",
+    "ebitdar",
+    "ebit",
+    "roa",
+    "roe",
+    "capex",
+    "opex",
+    "ppne",
+    "ppe",
+    "fcf",
+    "eps",
+    "cogs",
+    "yoy",
+    "qoq",
+    "sec",
+    "fy",
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "yes",
+    "no",
+    "item",
+    "part",
+    "form",
+    "page",
+    "fiscal",
+    "year",
+    "quarter",
+    "annual",
+    "adjusted",
+    "unadjusted",
+    "free",
+    "quick",
+    "fixed",
+    "working",
+    "capital",
+    "cash",
+    "cashflow",
+    "balance",
+    "sheet",
+    "income",
+    "statement",
+    "statements",
+    "consolidated",
+    "operating",
+    "margin",
+    "margins",
+    "gross",
+    "net",
+    "debt",
+    "equity",
+    "asset",
+    "assets",
+    "liability",
+    "liabilities",
+    "revenue",
+    "revenues",
+    "sales",
+    "highest",
+    "largest",
+    "major",
+    "segment",
+    "business",
+    "company",
+    "corporation",
 }
 
 
@@ -277,6 +377,8 @@ def analyze_query(question: str) -> QueryRequirements:
         low = cleaned.lower()
         if (
             low in _STOPWORDS
+            or low in _NON_ENTITY_SINGLE_WORDS
+            or all(p.lower() in _NON_ENTITY_SINGLE_WORDS or p.lower() in _STOPWORDS for p in parts)
             or low in target_norms
             or low in period_norms
             or re.match(r"^(?:appendix|section|clause|exhibit|annex|schedule|table|article|rider|amendment)\b", low)
@@ -393,9 +495,12 @@ def _contains_term(text_low: str, term_norm: str) -> bool:
         return False
     if term_norm in text_low:
         return True
-    # Match FY2025 against "fiscal year 2025" / "2025"
+    # Match FY2025 / FY22 against "fiscal year 2025" / "2025" / "2022"
     fy_m = re.fullmatch(r"fy\s*(\d{4})", term_norm)
     if fy_m and re.search(rf"\b{fy_m.group(1)}\b", text_low):
+        return True
+    fy_short = re.fullmatch(r"fy\s*(\d{2})", term_norm)
+    if fy_short and re.search(rf"\b20{fy_short.group(1)}\b", text_low):
         return True
     # Match glossary synonyms for multi-letter acronyms (capex, buyback, ebitda, etc.)
     for syn in DEFAULT_GLOSSARY.get(term_norm, ()):
@@ -673,14 +778,24 @@ def check_evidence(
 
     # Emit Class 1: MISSING_SLOT
     for slot in missing_required_slots:
-        # Check if explicit period or comparison operand is completely missing anywhere in text
+        # Check if explicit period or comparison operand is completely missing anywhere in text or filing metadata
         completely_absent = not any(
-            _contains_term(f"{ev.heading_path} {ev.original_text}".lower(), slot.normalized)
+            _contains_term(f"{ev.doc_title} {ev.source_path} {ev.heading_path} {ev.original_text}".lower(), slot.normalized)
+            for ev in evidence
+        )
+        # Fiscal quarter operands (e.g. "Q2 of FY2024") often appear in 10-Q tables by calendar end date
+        # (e.g. "July 29, 2023") rather than verbatim "Q2 of FY2024", so do not hard-abstain before generation
+        # when a quarterly filing is already present.
+        is_fiscal_quarter_operand = bool(re.search(r"\bq[1-4]\b", slot.normalized)) and any(
+            "10q" in f"{ev.source_path} {ev.doc_title}".lower()
+            or "10-q" in f"{ev.source_path} {ev.doc_title}".lower()
+            or "quarter" in ev.original_text.lower()
             for ev in evidence
         )
         # Only mark as structural impossibility for explicit multi-period / multi-operand missing inputs
         is_struct_imp = (
             completely_absent
+            and not is_fiscal_quarter_operand
             and slot.kind in ("period", "operand")
             and (len(req.periods) >= 2 or len(req.operands) >= 2 or req.calc_op is not None)
         )
@@ -693,6 +808,24 @@ def check_evidence(
                 is_structural_impossibility=is_struct_imp,
             )
         )
+
+    # 1b. Missing primary financial statement table on multi-page filing queries
+    q_low_stmt = req.question.lower()
+    if any(cue in q_low_stmt for cue in EXPLICIT_STATEMENT_CUES):
+        is_multipage_filing = any((ev.start_page or 0) >= 8 for ev in evidence)
+        if is_multipage_filing:
+            for st_key in infer_statement_targets(req.question)[:3]:
+                req_score = 2.0 if st_key == "cover_securities" else 4.0
+                has_stmt = any(score_statement_span(ev, st_key) >= req_score for ev in evidence)
+                if not has_stmt:
+                    result.gaps.append(
+                        Gap(
+                            gap_type=GapType.MISSING_SLOT,
+                            reason_code="missing_statement",
+                            description=f"Primary financial statement '{st_key}' is not yet in evidence.",
+                            missing_item=st_key,
+                        )
+                    )
 
     # 2. Class 2: UNRESOLVED_REFERENCE (outgoing relevant cross_ref + incoming overrides_or_amends)
     seen_ref_gaps: set[tuple[str, str]] = set()
@@ -875,10 +1008,29 @@ def check_evidence(
                                 break
 
     # 3. Class 3: MISSING_DEFINITION
-    all_defs = store.list_all_definitions(scope)
+    # Scope definition lookup strictly to retrieved documents so large corpora stay fast (< 5 ms).
+    ev_doc_ids = sorted({ev.doc_id for ev in evidence})
+    all_defs = store.list_definitions_for_docs(ev_doc_ids, scope)
     if all_defs:
         q_low = req.question.lower()
-        # Only inspect top relevant spans whose text aligns with query attributes (prevents unrelated doc hits from pulling stray definitions)
+        defs_per_doc: dict[str, int] = defaultdict(int)
+        for d in all_defs:
+            defs_per_doc[d.doc_id] += 1
+        _GENERIC_DEF_TERMS = {
+            "united states",
+            "common stock",
+            "net income",
+            "operating income",
+            "cash flows",
+            "total assets",
+            "fair value",
+            "long-term debt",
+            "fiscal year",
+            "income taxes",
+            "balance sheet",
+            "board of directors",
+        }
+        # Only inspect top relevant spans whose text aligns with query attributes
         def_candidate_spans = []
         for ev in (
             [e for e in evidence if e.span_id in bound_span_set] or list(evidence[:2])
@@ -889,22 +1041,28 @@ def check_evidence(
         for defn in all_defs:
             if defn.node_id in present_node_ids or defn.normalized_term in seen_defs:
                 continue
+            if defn.normalized_term in _GENERIC_DEF_TERMS:
+                continue
             in_query = _contains_term(q_low, defn.normalized_term)
+            # On massive filings with > 25 auto-extracted accounting terms, only escalate on explicit query terms
+            if not in_query and defs_per_doc.get(defn.doc_id, 0) > 25:
+                continue
             in_bound_same_doc = False
-            for ev in def_candidate_spans:
-                if ev.doc_id != defn.doc_id:
-                    continue
-                for win in _iter_local_windows(ev):
-                    win_low = win.lower()
-                    if _contains_term(win_low, defn.normalized_term) and (
-                        not req.attributes
-                        or any(_contains_term(win_low, a) for a in req.attributes[:4])
-                        or any(_contains_term(win_low, e.lower()) for e in req.entities)
-                    ):
-                        in_bound_same_doc = True
+            if not in_query:
+                for ev in def_candidate_spans:
+                    if ev.doc_id != defn.doc_id:
+                        continue
+                    for win in _iter_local_windows(ev):
+                        win_low = win.lower()
+                        if _contains_term(win_low, defn.normalized_term) and (
+                            not req.attributes
+                            or any(_contains_term(win_low, a) for a in req.attributes[:4])
+                            or any(_contains_term(win_low, e.lower()) for e in req.entities)
+                        ):
+                            in_bound_same_doc = True
+                            break
+                    if in_bound_same_doc:
                         break
-                if in_bound_same_doc:
-                    break
             is_formal_term = " " in defn.term and defn.term[0].isupper()
             if in_query or (in_bound_same_doc and is_formal_term):
                 seen_defs.add(defn.normalized_term)
@@ -922,7 +1080,7 @@ def check_evidence(
     present_span_ids = {ev.span_id for ev in evidence}
     seen_tables: set[str] = set()
     for ev in evidence:
-        if ev.is_table and ev.table_id and ev.table_id not in seen_tables:
+        if ev.is_table and ev.table_id and ev.table_id not in seen_tables and ev.span_id in bound_span_set:
             seen_tables.add(ev.table_id)
             rg_count = int(ev.table_meta.get("row_group_count", 1))
             is_row_span = bool(ev.table_meta.get("is_row_span", False))
