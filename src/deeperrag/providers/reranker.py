@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Sequence
 
-_TOK_RE = re.compile(r"[a-z0-9]+")
+_TOK_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 class FastEmbedReranker:

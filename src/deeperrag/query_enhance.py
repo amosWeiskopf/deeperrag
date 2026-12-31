@@ -9,7 +9,7 @@ from typing import Mapping, Sequence
 
 from deeperrag.models import EvidenceSpan
 
-_TERM_RE = re.compile(r"[a-z0-9&]+")
+_TERM_RE = re.compile(r"(?:[^\W_]|&)+", re.UNICODE)
 
 DEFAULT_GLOSSARY: dict[str, list[str]] = {
     "capex": ["capital expenditures", "purchases of property plant and equipment"],

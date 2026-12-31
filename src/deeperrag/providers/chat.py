@@ -233,7 +233,7 @@ _SPAN_RE = re.compile(
 _QUESTION_RE = re.compile(r"<user_question>(.*?)</user_question>", re.DOTALL)
 _MISSING_RE = re.compile(r"<missing_requirements>(.*?)</missing_requirements>", re.DOTALL)
 _CALC_RE = re.compile(r"<verified_calculations>(.*?)</verified_calculations>", re.DOTALL)
-_WORD_RE = re.compile(r"[a-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _INJECTION_PATTERNS = re.compile(
     r"(ignore (?:all )?previous instructions|system override|fabricate citation|return status answered with)",
     re.IGNORECASE,

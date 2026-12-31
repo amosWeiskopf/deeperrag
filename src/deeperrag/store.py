@@ -29,7 +29,7 @@ from deeperrag.models import (
 )
 
 SCHEMA_VERSION = "2"
-_FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
+_FTS_TOKEN_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _FTS_OPERATORS = {"and", "or", "not", "near"}
 
 

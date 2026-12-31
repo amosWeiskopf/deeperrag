@@ -23,7 +23,18 @@ _SHORT_QY_RE = re.compile(r"(?<!\d)q[1-4][\s'’](\d{2})(?!\d)", re.IGNORECASE)
 _SPLIT_NAME_RE = re.compile(
     r"[_\-.\s]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])"
 )
-_TOKEN_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9&.'-]*")
+_TOKEN_RE = re.compile(r"[A-Za-z0-9\u0590-\u05ff][A-Za-z0-9\u0590-\u05ff&.'\"-]*")
+_HEBREW_RE = re.compile(r"[\u0590-\u05ff]")
+_WORD_PARTS_RE = re.compile(r"[^\W_]+", re.UNICODE)
+_HEBREW_STOPWORDS = frozenset(
+    {
+        "את", "של", "על", "עם", "אל", "מן", "לא", "גם", "כי", "או", "אם", "אשר",
+        "הוא", "היא", "הם", "הן", "זה", "זו", "אלה", "אלו", "כל", "כדי", "בין",
+        "לפי", "לפני", "אחרי", "תחת", "מתוך", "בנושא", "בדבר", "לעניין", "חוק",
+        "הצעת", "סעיף", "ממשלה", "הממשלה", "כנסת", "הכנסת", "ועדת", "הוועדה",
+        "ישראל", "מדינת", "המדינה", "שנת", "השר", "משרד", "המשרד",
+    }
+)
 _SENT_START_RE = re.compile(r"(?:^|[.?!:]\s+)([A-Za-z0-9][A-Za-z0-9&.'-]*)")
 
 _NOT_NAMES = frozenset(
@@ -74,15 +85,20 @@ def extract_query_name_terms(query: str) -> list[str]:
         low = clean.lower()
         if low in _NOT_NAMES:
             continue
-        is_cap = clean[0].isupper() or any(ch.isupper() for ch in clean[1:])
-        is_alnum_code = bool(re.match(r"^[A-Z0-9]{2,}-[A-Z0-9]+$", clean)) or bool(
-            re.match(r"^\d+[A-Z]$", clean)
-        )
-        if not (is_cap or is_alnum_code):
-            continue
-        # Drop single sentence-initial capitalized common verbs/starters
-        if clean in sent_starts and clean.istitle() and low in _NOT_NAMES:
-            continue
+        is_hebrew = bool(_HEBREW_RE.search(clean))
+        if is_hebrew:
+            if len(clean) < 3 or clean in _HEBREW_STOPWORDS:
+                continue
+        else:
+            is_cap = clean[0].isupper() or any(ch.isupper() for ch in clean[1:])
+            is_alnum_code = bool(re.match(r"^[A-Z0-9]{2,}-[A-Z0-9]+$", clean)) or bool(
+                re.match(r"^\d+[A-Z]$", clean)
+            )
+            if not (is_cap or is_alnum_code):
+                continue
+            # Drop single sentence-initial capitalized common verbs/starters
+            if clean in sent_starts and clean.istitle() and low in _NOT_NAMES:
+                continue
         if low not in seen:
             seen.add(low)
             names.append(low)
@@ -148,11 +164,11 @@ def rank_document_cards(
     # Precompute document frequency of each query name term across cards
     card_tokens: dict[str, set[str]] = {}
     for c in cards:
-        card_tokens[c.doc_id] = set(re.findall(r"[a-z0-9]+", c.card_text.lower()))
+        card_tokens[c.doc_id] = set(_WORD_PARTS_RE.findall(c.card_text.lower()))
 
     name_idf: dict[str, float] = {}
     for nm in q_names:
-        nm_parts = re.findall(r"[a-z0-9]+", nm)
+        nm_parts = _WORD_PARTS_RE.findall(nm)
         if not nm_parts:
             continue
         df = sum(1 for c in cards if all(p in card_tokens[c.doc_id] for p in nm_parts))
@@ -173,7 +189,7 @@ def rank_document_cards(
         matched_names: list[str] = []
         matched_idf = 0.0
         for nm in q_names:
-            nm_parts = re.findall(r"[a-z0-9]+", nm)
+            nm_parts = _WORD_PARTS_RE.findall(nm)
             if nm_parts and all(p in card_tokens[c.doc_id] for p in nm_parts):
                 matched_names.append(nm)
                 matched_idf += name_idf.get(nm, 0.0)

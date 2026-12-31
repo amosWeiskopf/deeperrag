@@ -8,10 +8,11 @@ from typing import Sequence
 from deeperrag.models import EvidenceSpan, QueryRequirements
 
 # Structured identifiers & bridge codes: INC-4412, CHG-882, SRV-01, PO-2025-11, CVE-2025-1234, Clause 7B
-_CODE_CLUE_RE = re.compile(r"\b([A-Z]{2,6}-\d{2,6}(?:-[A-Z0-9]{1,6})?)\b")
+_CODE_CLUE_RE = re.compile(r"\b([A-Z]{2,6}-\d{2,6}(?:-[A-Z0-9]{1,6})?|CA\d{2}-[A-Za-z0-9:_-]+)\b")
+_HE_REF_CLUE_RE = re.compile(r"(?:החלטה\s+(?:מס['׳]?\s*)?\d{1,5}|פ/\d{1,5}/26|סעיף\s+\d{1,4}[א-ת]?)")
 # Capitalized multi-word named entities / services / reports / customers (2 to 4 title-cased words)
 _ENTITY_CLUE_RE = re.compile(r"\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){1,3})\b")
-_QUOTED_CLUE_RE = re.compile(r'["\u201c]([A-Za-z0-9][A-Za-z0-9 _\-/]{2,45})["\u201d]')
+_QUOTED_CLUE_RE = re.compile(r'["\u201c]([\u0590-\u05ffA-Za-z0-9][\u0590-\u05ffA-Za-z0-9 _\-/]{2,45})["\u201d]')
 
 _GENERIC_CLUES = frozenset(
     {
@@ -78,6 +79,14 @@ def extract_bridging_clues(
                 continue
             seen.add(low)
             code_clues.append(code)
+
+        for href in _HE_REF_CLUE_RE.findall(text):
+            clean_ref = " ".join(href.split()).strip()
+            low = clean_ref.lower()
+            if low in q_low or low in seen:
+                continue
+            seen.add(low)
+            code_clues.append(clean_ref)
 
         for qt in _QUOTED_CLUE_RE.findall(text):
             clean = " ".join(qt.split()).strip()

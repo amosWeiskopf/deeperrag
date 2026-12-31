@@ -20,7 +20,7 @@ from deeperrag.models import (
 )
 from deeperrag.store import IndexStore
 
-_WORD_RE = re.compile(r"[a-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 _SENT_RE = re.compile(r"(?<!\bp\.)(?<!\bpp\.)(?<!\bvs\.)(?<!\bNo\.)(?<!\bSec\.)(?<=[.!?])\s+|\n+")
 
 _PERIOD_RE = re.compile(

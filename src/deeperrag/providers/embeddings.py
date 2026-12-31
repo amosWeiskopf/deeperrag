@@ -9,7 +9,7 @@ from typing import Sequence
 
 import numpy as np
 
-_WORD_RE = re.compile(r"[a-z0-9]+")
+_WORD_RE = re.compile(r"[^\W_]+", re.UNICODE)
 
 
 def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
