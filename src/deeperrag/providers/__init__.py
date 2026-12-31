@@ -1,7 +1,14 @@
 """Provider exports and factory helpers."""
 
 from deeperrag.config import AppConfig
-from deeperrag.providers.base import ChatCompletionResult, ChatMessage, ChatModel, Embedder, Reranker
+from deeperrag.providers.base import (
+    ChatCompletionResult,
+    ChatMessage,
+    ChatModel,
+    Embedder,
+    Reranker,
+    TokenOverflowError,
+)
 from deeperrag.providers.cassettes import CassetteChatModel
 from deeperrag.providers.chat import (
     AnthropicChatModel,
@@ -63,6 +70,7 @@ __all__ = [
     "OfflineTestChatModel",
     "OpenAICompatibleChatModel",
     "Reranker",
+    "TokenOverflowError",
     "build_chat_model",
     "build_embedder",
     "build_reranker",

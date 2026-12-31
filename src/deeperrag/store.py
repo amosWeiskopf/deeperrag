@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sqlite3
@@ -1382,6 +1383,213 @@ class IndexStore:
             )
             for r in rows
         ]
+
+    def get_document_vector_cache(
+        self,
+        doc_id: str,
+        expected_dim: int,
+    ) -> dict[str, np.ndarray]:
+        """Returns {sha256(search_text): float32 vector} for leaf-level incremental re-indexing."""
+        rows = self._conn.execute(
+            """
+            SELECT n.search_text, v.dim, v.vec
+            FROM nodes n
+            JOIN vectors v ON v.node_id = n.node_id
+            WHERE n.doc_id = ?
+            """,
+            (doc_id,),
+        ).fetchall()
+        cache: dict[str, np.ndarray] = {}
+        for r in rows:
+            if int(r["dim"]) != expected_dim:
+                continue
+            th = hashlib.sha256(str(r["search_text"]).encode("utf-8")).hexdigest()
+            cache[th] = np.frombuffer(r["vec"], dtype=np.float32).copy()
+        return cache
+
+    def plan_document_read(
+        self,
+        doc_id: str,
+        max_tokens_per_chunk: int = 3500,
+        scope: ScopeFilter | None = None,
+    ) -> list[dict[str, Any]]:
+        """Plans lossless section-aligned chunks covering 100% of a document for whole-doc synthesis."""
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and doc_id not in allowed:
+            return []
+        rows = self._conn.execute(
+            """
+            SELECT s.span_id, s.locator, s.token_count, n.heading_path, n.order_index
+            FROM spans s
+            JOIN nodes n ON n.node_id = s.node_id
+            WHERE s.doc_id = ?
+            ORDER BY n.order_index ASC, s.span_id ASC
+            """,
+            (doc_id,),
+        ).fetchall()
+        if not rows:
+            return []
+
+        # Group spans by top-level section heading first so chunks stay section-aligned
+        sections: list[tuple[str, list[sqlite3.Row]]] = []
+        for r in rows:
+            hparts = [p.strip() for p in str(r["heading_path"]).split(" > ") if p.strip()]
+            sec_key = hparts[1] if len(hparts) > 1 else (hparts[0] if hparts else "Body")
+            if sections and sections[-1][0] == sec_key:
+                sections[-1][1].append(r)
+            else:
+                sections.append((sec_key, [r]))
+
+        chunks: list[dict[str, Any]] = []
+        curr_spans: list[sqlite3.Row] = []
+        curr_secs: list[str] = []
+        curr_tok = 0
+
+        def flush_chunk() -> None:
+            nonlocal curr_spans, curr_secs, curr_tok
+            if not curr_spans:
+                return
+            chunks.append(
+                {
+                    "chunk_index": len(chunks),
+                    "doc_id": doc_id,
+                    "sections": list(dict.fromkeys(curr_secs)),
+                    "span_ids": [str(r["span_id"]) for r in curr_spans],
+                    "span_count": len(curr_spans),
+                    "token_count": curr_tok,
+                    "start_locator": str(curr_spans[0]["locator"]),
+                    "end_locator": str(curr_spans[-1]["locator"]),
+                }
+            )
+            curr_spans = []
+            curr_secs = []
+            curr_tok = 0
+
+        cap = max(200, max_tokens_per_chunk)
+        for sec_name, sec_rows in sections:
+            sec_tok = sum(int(r["token_count"]) for r in sec_rows)
+            if curr_spans and curr_tok + sec_tok > cap:
+                flush_chunk()
+            if sec_tok <= cap:
+                curr_spans.extend(sec_rows)
+                curr_secs.append(sec_name)
+                curr_tok += sec_tok
+            else:
+                # Single oversized section splits cleanly along span boundaries
+                for r in sec_rows:
+                    rt = int(r["token_count"])
+                    if curr_spans and curr_tok + rt > cap:
+                        flush_chunk()
+                    curr_spans.append(r)
+                    curr_secs.append(sec_name)
+                    curr_tok += rt
+                flush_chunk()
+        flush_chunk()
+        return chunks
+
+    def read_document_chunk(
+        self,
+        doc_id: str,
+        chunk_index: int,
+        max_tokens_per_chunk: int = 3500,
+        scope: ScopeFilter | None = None,
+    ) -> dict[str, Any] | None:
+        """Returns verbatim spans for one planned lossless whole-document chunk."""
+        plan = self.plan_document_read(doc_id, max_tokens_per_chunk=max_tokens_per_chunk, scope=scope)
+        if chunk_index < 0 or chunk_index >= len(plan):
+            return None
+        chunk_meta = plan[chunk_index]
+        spans = self.read_spans(chunk_meta["span_ids"], scope=scope, token_limit=max_tokens_per_chunk * 2 + 1000)
+        return {
+            **chunk_meta,
+            "total_chunks": len(plan),
+            "spans": [
+                {
+                    "span_id": sp.span_id,
+                    "node_id": sp.node_id,
+                    "heading_path": sp.heading_path,
+                    "locator": sp.locator,
+                    "bbox": sp.bbox,
+                    "token_count": sp.token_count,
+                    "original_text": sp.original_text,
+                }
+                for sp in spans
+            ],
+        }
+
+    def health_audit(self) -> dict[str, Any]:
+        """Computes a 0 to 100 deterministic graph, OCR, table, and card index health audit."""
+        summary = self.status_summary()
+        docs = self.list_documents()
+        total_docs = len(docs)
+        total_cards = int(self._conn.execute("SELECT COUNT(*) FROM document_cards").fetchone()[0])
+        total_links = int(summary["links"])
+        unresolved_links = int(summary["unresolved_links"])
+        total_pages = sum(max(0, d.page_count) for d in docs if d.file_type == "pdf")
+        image_only_pages = sum(len(d.flagged_pages.get("image_only", [])) for d in docs)
+        unreliable_table_pages = sum(len(d.flagged_pages.get("unreliable_table", [])) for d in docs)
+        garbled_pages = sum(len(d.flagged_pages.get("garbled_encoding", [])) for d in docs)
+
+        orphan_sections = int(
+            self._conn.execute(
+                """
+                SELECT COUNT(*) FROM nodes n
+                WHERE n.node_type IN ('section', 'subsection')
+                  AND NOT EXISTS (SELECT 1 FROM nodes c WHERE c.parent_id = n.node_id)
+                """
+            ).fetchone()[0]
+        )
+
+        link_resolution_pct = (
+            round(100.0 * (total_links - unresolved_links) / total_links, 1)
+            if total_links > 0
+            else 100.0
+        )
+        card_coverage_pct = round(100.0 * total_cards / total_docs, 1) if total_docs > 0 else 100.0
+        scan_page_pct = round(100.0 * image_only_pages / total_pages, 1) if total_pages > 0 else 0.0
+
+        score = 100.0
+        issues: list[str] = []
+        if total_docs == 0:
+            score = 0.0
+            issues.append("Index contains zero documents.")
+        else:
+            if unresolved_links > 0:
+                penalty = min(25.0, (unresolved_links / max(1, total_links)) * 40.0)
+                score -= penalty
+                issues.append(f"{unresolved_links} of {total_links} links are unresolved.")
+            if image_only_pages > 0:
+                penalty = min(20.0, scan_page_pct * 0.8)
+                score -= penalty
+                issues.append(f"{image_only_pages} of {total_pages} PDF pages are image-only scans ({scan_page_pct}%).")
+            if unreliable_table_pages > 0:
+                score -= min(15.0, unreliable_table_pages * 4.0)
+                issues.append(f"{unreliable_table_pages} PDF page(s) have unreliable table flags.")
+            if garbled_pages > 0:
+                score -= min(15.0, garbled_pages * 5.0)
+                issues.append(f"{garbled_pages} PDF page(s) have garbled encoding flags.")
+            if orphan_sections > 0:
+                score -= min(10.0, orphan_sections * 1.5)
+                issues.append(f"{orphan_sections} section node(s) have no child spans.")
+            if card_coverage_pct < 100.0:
+                score -= 10.0
+                issues.append(f"Document card coverage is {card_coverage_pct}% ({total_cards}/{total_docs}).")
+
+        return {
+            "health_score": max(0, min(100, round(score))),
+            "documents": total_docs,
+            "card_coverage_pct": card_coverage_pct,
+            "links_total": total_links,
+            "links_unresolved": unresolved_links,
+            "link_resolution_pct": link_resolution_pct,
+            "orphan_sections": orphan_sections,
+            "pdf_pages_total": total_pages,
+            "image_only_pages": image_only_pages,
+            "scan_page_pct": scan_page_pct,
+            "unreliable_table_pages": unreliable_table_pages,
+            "garbled_pages": garbled_pages,
+            "issues": issues,
+        }
 
     def status_summary(self) -> dict[str, Any]:
         meta = self.get_meta()

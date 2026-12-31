@@ -7,10 +7,16 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import pymupdf as fitz  # type: ignore[import-untyped]
 
+from deeperrag.ingest.ocr import (
+    DoclingOcrEngine,
+    OcrBackend,
+    ocr_scanned_pdf_pages,
+    parse_ocr_markdown_blocks,
+)
 from deeperrag.ingest.pdf_tables import detect_borderless_tables
 from deeperrag.models import ExtractionFlag
 
@@ -101,7 +107,15 @@ def _rect_overlaps_any(bbox: tuple[float, float, float, float], rects: list[fitz
     return False
 
 
-def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocument:
+def parse_pdf(
+    path: Path,
+    header_footer_page_ratio: float = 0.60,
+    ocr_enabled: bool = False,
+    ocr_backend: OcrBackend = "docling",
+    ocr_docling_engine: DoclingOcrEngine = "auto",
+    ocr_force_full_page: bool = True,
+    ocr_languages: Sequence[str] = ("en",),
+) -> ParsedDocument:
     doc = fitz.open(str(path))
     try:
         page_count = len(doc)
@@ -274,6 +288,21 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
 
         median_font = statistics.median(all_font_sizes) if all_font_sizes else 10.0
 
+        # Run Docling v2 (default) or tesseract OCR selectively on flagged image_only pages when enabled
+        ocr_pages_map = {}
+        ocr_warnings: list[str] = []
+        if ocr_enabled and flagged_pages.get("image_only"):
+            ocr_batch = ocr_scanned_pdf_pages(
+                doc,
+                flagged_pages["image_only"],
+                backend=ocr_backend,
+                docling_engine=ocr_docling_engine,
+                force_full_page=ocr_force_full_page,
+                languages=ocr_languages,
+            )
+            ocr_pages_map = ocr_batch.pages
+            ocr_warnings.extend(ocr_batch.warnings)
+
         # Assemble ordered blocks across pages with cross-page paragraph/table stitching
         blocks: list[ParsedBlock] = []
         doc_title = (doc.metadata or {}).get("title", "").strip()
@@ -285,6 +314,46 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
             p_flags = page_flags_map[phys_page]
             printed = printed_pages.get(phys_page)
             if "image_only" in p_flags:
+                ocr_res = ocr_pages_map.get(phys_page)
+                if ocr_res is not None and ocr_res.markdown_text:
+                    flagged_pages.setdefault("ocr_fallback", []).append(phys_page)
+                    for bkind, btxt, bhdrs, brows in parse_ocr_markdown_blocks(ocr_res.markdown_text):
+                        if bkind == "heading":
+                            blocks.append(
+                                ParsedBlock(
+                                    kind="heading",
+                                    text=btxt,
+                                    start_page=phys_page,
+                                    end_page=phys_page,
+                                    printed_page=printed,
+                                    heading_level=2,
+                                    extraction_flags=["ocr_fallback"],
+                                )
+                            )
+                        elif bkind == "table":
+                            blocks.append(
+                                ParsedBlock(
+                                    kind="table",
+                                    text=_table_rows_to_markdown(bhdrs, brows),
+                                    start_page=phys_page,
+                                    end_page=phys_page,
+                                    printed_page=printed,
+                                    table_headers=bhdrs,
+                                    table_rows=brows,
+                                    extraction_flags=["ocr_fallback"],
+                                )
+                            )
+                        else:
+                            blocks.append(
+                                ParsedBlock(
+                                    kind="paragraph",
+                                    text=btxt,
+                                    start_page=phys_page,
+                                    end_page=phys_page,
+                                    printed_page=printed,
+                                    extraction_flags=["ocr_fallback"],
+                                )
+                            )
                 continue
 
             page_lines = [
@@ -466,6 +535,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
             warnings.append(
                 f"Document '{doc_title}' ({path.name}) has {flag_name} on physical page(s): {pages}."
             )
+        warnings.extend(ocr_warnings)
 
         return ParsedDocument(
             title=doc_title,

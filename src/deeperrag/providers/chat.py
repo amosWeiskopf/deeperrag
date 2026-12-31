@@ -10,8 +10,40 @@ from typing import Any, Literal, Sequence
 
 import httpx
 
-from deeperrag.providers.base import ChatCompletionResult, ChatMessage
+from deeperrag.providers.base import ChatCompletionResult, ChatMessage, TokenOverflowError
 from deeperrag.tokens import TokenCounter
+
+_OPENAI_OVERFLOW_RE = re.compile(
+    r"maximum\s+context\s+length\s+is\s+(\d+)\s+tokens.*?(?:resulted\s+in|requested)\s+(\d+)\s+tokens",
+    re.IGNORECASE | re.DOTALL,
+)
+_ANTHROPIC_OVERFLOW_RE = re.compile(
+    r"prompt\s+is\s+too\s+long:\s*(\d+)\s+tokens\s*>\s*(\d+)\s+maximum",
+    re.IGNORECASE,
+)
+
+
+def _check_http_overflow(resp: httpx.Response) -> None:
+    """Raises TokenOverflowError with parsed counts when an API returns 400/413 context overflow."""
+    if resp.status_code not in (400, 413):
+        return
+    body = resp.text or ""
+    m_oa = _OPENAI_OVERFLOW_RE.search(body)
+    if m_oa:
+        raise TokenOverflowError(
+            body[:300],
+            prompt_tokens=int(m_oa.group(2)),
+            max_context_tokens=int(m_oa.group(1)),
+        )
+    m_an = _ANTHROPIC_OVERFLOW_RE.search(body)
+    if m_an:
+        raise TokenOverflowError(
+            body[:300],
+            prompt_tokens=int(m_an.group(1)),
+            max_context_tokens=int(m_an.group(2)),
+        )
+    if resp.status_code == 413 or "context_length_exceeded" in body.lower():
+        raise TokenOverflowError(body[:300])
 
 
 class OpenAICompatibleChatModel:
@@ -72,6 +104,7 @@ class OpenAICompatibleChatModel:
         client = self._client or httpx.Client(timeout=self._timeout)
         try:
             resp = client.post(f"{self._base_url}/chat/completions", headers=headers, json=payload)
+            _check_http_overflow(resp)
             resp.raise_for_status()
             data = resp.json()
         finally:
@@ -160,6 +193,7 @@ class AnthropicChatModel:
         client = self._client or httpx.Client(timeout=self._timeout)
         try:
             resp = client.post(f"{self._base_url}/v1/messages", headers=headers, json=payload)
+            _check_http_overflow(resp)
             resp.raise_for_status()
             data = resp.json()
         finally:

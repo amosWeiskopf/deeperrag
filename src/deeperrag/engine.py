@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 from typing import Sequence
+
+import numpy as np
 
 from deeperrag.budget import BudgetExceededError, BudgetLedger
 from deeperrag.config import AppConfig, QueryMode
+from deeperrag.folding import fold_context_spans
 from deeperrag.grounding import (
     ANSWER_SYSTEM_PROMPT,
     build_answer_messages,
@@ -27,10 +31,12 @@ from deeperrag.providers import (
     ChatModel,
     Embedder,
     Reranker,
+    TokenOverflowError,
     build_chat_model,
     build_embedder,
     build_reranker,
 )
+from deeperrag.query_enhance import expand_query_with_glossary
 from deeperrag.retrieval import pack_original_spans, retrieve_initial_leaves
 from deeperrag.routing import analyze_query, check_evidence
 from deeperrag.store import IndexStore
@@ -59,6 +65,31 @@ class AdaptiveRAGEngine:
             reranker if reranker is not None else build_reranker(config)
         )
         self.navigator = TreeNavigator(self.store, self.embedder, self.config)
+        self._query_vec_cache: OrderedDict[str, np.ndarray] = OrderedDict()
+        self.query_cache_hits = 0
+        self.query_cache_misses = 0
+
+    def clear_query_cache(self) -> None:
+        self._query_vec_cache.clear()
+        self.query_cache_hits = 0
+        self.query_cache_misses = 0
+
+    def _embed_query_cached(self, text: str) -> np.ndarray:
+        cap = self.config.embeddings.query_cache_size
+        if cap <= 0:
+            self.query_cache_misses += 1
+            return self.embedder.embed_query(text)
+        cached = self._query_vec_cache.get(text)
+        if cached is not None:
+            self._query_vec_cache.move_to_end(text)
+            self.query_cache_hits += 1
+            return cached
+        self.query_cache_misses += 1
+        vec = self.embedder.embed_query(text)
+        self._query_vec_cache[text] = vec
+        if len(self._query_vec_cache) > cap:
+            self._query_vec_cache.popitem(last=False)
+        return vec
 
     def ask(
         self,
@@ -97,10 +128,14 @@ class AdaptiveRAGEngine:
         if debug is not None:
             debug.requirements = requirements.model_dump(mode="json")
 
-        # 2. Single query embedding reused across all channels
+        # 2. Single query embedding reused across all channels (LRU-cached when enabled)
         t0 = time.monotonic()
-        query_vec = self.embedder.embed_query(question)
+        query_vec = self._embed_query_cached(question)
         timings.embed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        if debug is not None and active_mode != "dense" and self.config.retrieval.glossary_expansion_enabled:
+            _, debug.glossary_expansions = expand_query_with_glossary(
+                question, self.config.retrieval.glossary
+            )
         ledger.record_embedding(
             model=self.embedder.model_name,
             input_tokens=self.token_counter.count(question),
@@ -307,8 +342,15 @@ class AdaptiveRAGEngine:
         pre_calcs = run_pre_generation_calcs(requirements, packed_spans)
         timings.pre_calc_ms = round((time.monotonic() - t0) * 1000.0, 2)
 
-        # 7. Single answer generation call with strict pre-dispatch budget enforcement
-        messages = build_answer_messages(question, packed_spans, pre_calcs)
+        # 7. Single answer generation call with reversible table folding & strict pre-dispatch budget enforcement
+        folded_pairs, folded_saved = fold_context_spans(
+            packed_spans,
+            self.token_counter,
+            enabled=self.config.retrieval.fold_repeated_table_headers,
+        )
+        ledger.folded_tokens_saved = folded_saved
+        rendered_bodies = [body for _, body in folded_pairs]
+        messages = build_answer_messages(question, packed_spans, pre_calcs, rendered_bodies=rendered_bodies)
         serialized_in = sum(self.token_counter.count(m.content) for m in messages)
 
         # If exact serialized XML wrapper pushed over remaining cap, trim trailing non-critical spans
@@ -318,7 +360,14 @@ class AdaptiveRAGEngine:
             and len(packed_spans) > 1
         ):
             packed_spans = packed_spans[:-1]
-            messages = build_answer_messages(question, packed_spans, pre_calcs)
+            folded_pairs, folded_saved = fold_context_spans(
+                packed_spans,
+                self.token_counter,
+                enabled=self.config.retrieval.fold_repeated_table_headers,
+            )
+            ledger.folded_tokens_saved = folded_saved
+            rendered_bodies = [body for _, body in folded_pairs]
+            messages = build_answer_messages(question, packed_spans, pre_calcs, rendered_bodies=rendered_bodies)
             serialized_in = sum(self.token_counter.count(m.content) for m in messages)
             ledger.packed_span_count = len(packed_spans)
             ledger.packed_context_tokens = sum(sp.token_count for sp in packed_spans)
@@ -327,6 +376,7 @@ class AdaptiveRAGEngine:
         raw_content = ""
         attempts = 0
         max_attempts = 1 + max(0, self.config.models.max_retries)
+        overflow_calibrated = False
         last_error: str | None = None
 
         while attempts < max_attempts:
@@ -379,6 +429,56 @@ class AdaptiveRAGEngine:
                 raw_content = completion.content
                 last_error = None
                 break
+            except TokenOverflowError as exc:
+                ledger.record_llm_call(
+                    role="answer",
+                    model=self.config.models.answer_model,
+                    input_tokens=exc.prompt_tokens or serialized_in,
+                    output_tokens=0,
+                    cached_input_tokens=0,
+                    provider_reported=exc.prompt_tokens is not None,
+                    latency_ms=(time.monotonic() - t0) * 1000.0,
+                    is_retry=is_retry,
+                    succeeded=False,
+                )
+                last_error = str(exc)
+                # Upstream token-overflow self-calibration: shrink packed context using reported ratio and retry once
+                if not overflow_calibrated and len(packed_spans) > 1:
+                    overflow_calibrated = True
+                    if debug is not None:
+                        debug.token_overflow_calibrated = True
+                    scale = (
+                        max(1.05, float(exc.prompt_tokens) / max(1, serialized_in))
+                        if exc.prompt_tokens
+                        else 1.35
+                    )
+                    if exc.max_context_tokens:
+                        safe_budget = max(
+                            200,
+                            int(
+                                (exc.max_context_tokens - self.config.budget.answer_max_output_tokens - 64)
+                                / scale
+                            ),
+                        )
+                    else:
+                        safe_budget = max(200, int(serialized_in / scale))
+                    while len(packed_spans) > 1 and serialized_in > safe_budget:
+                        packed_spans = packed_spans[:-1]
+                        folded_pairs, folded_saved = fold_context_spans(
+                            packed_spans,
+                            self.token_counter,
+                            enabled=self.config.retrieval.fold_repeated_table_headers,
+                        )
+                        ledger.folded_tokens_saved = folded_saved
+                        rendered_bodies = [body for _, body in folded_pairs]
+                        messages = build_answer_messages(
+                            question, packed_spans, pre_calcs, rendered_bodies=rendered_bodies
+                        )
+                        serialized_in = sum(self.token_counter.count(m.content) for m in messages)
+                    ledger.packed_span_count = len(packed_spans)
+                    ledger.packed_context_tokens = sum(sp.token_count for sp in packed_spans)
+                    max_attempts = max(max_attempts, attempts + 1)
+                    continue
             except Exception as exc:
                 ledger.record_llm_call(
                     role="answer",
@@ -477,7 +577,7 @@ class AdaptiveRAGEngine:
             debug.requirements = requirements.model_dump(mode="json")
 
         t0 = time.monotonic()
-        query_vec = self.embedder.embed_query(task)
+        query_vec = self._embed_query_cached(task)
         timings.embed_ms = round((time.monotonic() - t0) * 1000.0, 2)
 
         t0 = time.monotonic()
@@ -588,11 +688,16 @@ class AdaptiveRAGEngine:
             post_check = check_evidence(requirements, packed, self.store, scope, self.config)
         timings.packing_ms = round((time.monotonic() - t0) * 1000.0, 2)
 
+        folded_pairs, folded_saved = fold_context_spans(
+            packed,
+            self.token_counter,
+            enabled=self.config.retrieval.fold_repeated_table_headers,
+        )
         items: list[ContextPackItem] = []
         rendered_blocks: list[str] = []
         total_tok = 0
-        for sp in packed:
-            tok = sp.token_count if sp.token_count > 0 else self.token_counter.count(sp.original_text)
+        for sp, folded_text in folded_pairs:
+            tok = self.token_counter.count(folded_text)
             total_tok += tok
             items.append(
                 ContextPackItem(
@@ -612,7 +717,7 @@ class AdaptiveRAGEngine:
             bbox_str = f" bbox={sp.bbox}" if sp.bbox else ""
             rendered_blocks.append(
                 f"[{sp.span_id}] {sp.doc_title} (rev {sp.revision}, {sp.locator}{bbox_str}) | {sp.heading_path}\n"
-                f"{sp.original_text}"
+                f"{folded_text}"
             )
 
         if debug is not None:
@@ -634,6 +739,7 @@ class AdaptiveRAGEngine:
             path_taken=path_taken,
             budget_tokens=budget_tokens,
             token_count=total_tok,
+            folded_tokens_saved=folded_saved,
             span_count=len(items),
             routed_doc_ids=routed_doc_ids,
             route_decision=route_decision,

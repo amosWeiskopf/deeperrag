@@ -15,6 +15,7 @@ ExtractionFlag = Literal[
     "low_text_with_image",
     "garbled_encoding",
     "unreliable_table",
+    "ocr_fallback",
 ]
 
 NodeType = Literal["document", "section", "subsection", "table", "leaf"]
@@ -46,7 +47,7 @@ class DocumentRecord(BaseModel):
     doc_id: str
     source_path: str
     title: str
-    file_type: Literal["pdf", "markdown", "text"]
+    file_type: Literal["pdf", "markdown", "text", "docx", "pptx", "html", "csv"]
     content_hash: str
     revision: int = 1
     doc_version: str | None = None
@@ -307,6 +308,8 @@ class UsageSummary(BaseModel):
     total_generation_output_tokens: int = 0
     total_cached_input_tokens: int = 0
     total_uncached_input_tokens: int = 0
+    kv_cache_hit_rate_pct: float = 0.0
+    folded_tokens_saved: int = 0
     total_cost_usd: float | None = 0.0
     has_estimated_counts: bool = False
     has_unknown_cost: bool = False
@@ -334,6 +337,8 @@ class DebugTrace(BaseModel):
     requirements: dict[str, Any] = Field(default_factory=dict)
     routed_doc_ids: list[str] = Field(default_factory=list)
     route_decision: str = "off"
+    glossary_expansions: list[str] = Field(default_factory=list)
+    token_overflow_calibrated: bool = False
     initial_span_ids: list[str] = Field(default_factory=list)
     initial_gaps: list[dict[str, Any]] = Field(default_factory=list)
     traversal_actions: list[dict[str, Any]] = Field(default_factory=list)
@@ -366,6 +371,7 @@ class ContextPack(BaseModel):
     path_taken: PathTaken
     budget_tokens: int
     token_count: int
+    folded_tokens_saved: int = 0
     span_count: int
     routed_doc_ids: list[str] = Field(default_factory=list)
     route_decision: str = "off"
@@ -417,6 +423,8 @@ class IngestReport(BaseModel):
     links_created: int = 0
     definitions_created: int = 0
     embedding_tokens: int = 0
+    vectors_reused: int = 0
+    vectors_embedded: int = 0
     embedding_ms: float = 0.0
     total_ms: float = 0.0
     extraction_warnings: list[str] = Field(default_factory=list)

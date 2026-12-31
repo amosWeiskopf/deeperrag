@@ -29,7 +29,7 @@ def _format_locator(
     start_line: int | None,
     end_line: int | None,
 ) -> tuple[str, str]:
-    if file_type == "pdf":
+    if file_type in ("pdf", "pptx"):
         sp = start_page or 1
         ep = end_page or sp
         return f"p. {sp}", f"p. {ep}"
@@ -45,7 +45,7 @@ def _format_span_locator(
     start_line: int | None,
     end_line: int | None,
 ) -> str:
-    if file_type == "pdf":
+    if file_type in ("pdf", "pptx"):
         sp = start_page or 1
         ep = end_page or sp
         return f"p. {sp}" if sp == ep else f"pp. {sp}-{ep}"
@@ -184,10 +184,10 @@ def build_tree_and_spans(
     root_id = _stable_id("n", doc_id, "root")
     doc_start_loc, doc_end_loc = _format_locator(
         parsed.file_type,
-        1 if parsed.file_type == "pdf" else None,
-        max(1, parsed.page_count) if parsed.file_type == "pdf" else None,
-        1 if parsed.file_type != "pdf" else None,
-        max((b.end_line or 1 for b in parsed.blocks), default=1) if parsed.file_type != "pdf" else None,
+        1 if parsed.file_type in ("pdf", "pptx") else None,
+        max(1, parsed.page_count) if parsed.file_type in ("pdf", "pptx") else None,
+        1 if parsed.file_type not in ("pdf", "pptx") else None,
+        max((b.end_line or 1 for b in parsed.blocks), default=1) if parsed.file_type not in ("pdf", "pptx") else None,
     )
     root_node = TreeNode(
         node_id=root_id,
@@ -200,8 +200,8 @@ def build_tree_and_spans(
         order_index=0,
         start_locator=doc_start_loc,
         end_locator=doc_end_loc,
-        start_page=1 if parsed.file_type == "pdf" else None,
-        end_page=max(1, parsed.page_count) if parsed.file_type == "pdf" else None,
+        start_page=1 if parsed.file_type in ("pdf", "pptx") else None,
+        end_page=max(1, parsed.page_count) if parsed.file_type in ("pdf", "pptx") else None,
         summary=parsed.title,
         search_text=parsed.title,
         entity_tags=_extract_entity_tags(parsed.title),

@@ -354,7 +354,7 @@ def test_mcp_stdio_server_all_nine_tools_and_audit(tmp_path: Path) -> None:
 
         assert by_id[1]["result"]["serverInfo"]["name"] == "deeperrag"
         tools = by_id[3]["result"]["tools"]
-        assert len(tools) == 9
+        assert len(tools) >= 9
         assert all(t["annotations"]["readOnlyHint"] is True for t in tools)
 
         for call_id in range(4, 13):

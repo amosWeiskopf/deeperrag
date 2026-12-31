@@ -1,0 +1,7 @@
+<html><head><title>Aurora Developer Portal Guide</title><script>console.log("ignore_me_999");</script></head>
+        <body><h1>Aurora Developer Portal Guide</h1>
+        <h2>Webhook Signature Rules</h2>
+        <p>Production webhook payloads are signed with HMAC-SHA256 and expire after 300 seconds to block replay attacks.</p>
+        <table><tr><th>Environment</th><th>Max Payload</th><th>Timeout</th></tr>
+        <tr><td>Production</td><td>5 MB</td><td>10 seconds</td></tr>
+        <tr><td>Sandbox</td><td>2 MB</td><td>15 seconds</td></tr></table></body></html>

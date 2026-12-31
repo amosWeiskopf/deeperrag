@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Sequence
 
 from deeperrag.config import ALL_MODES, AppConfig, QueryMode, load_config
+from deeperrag.diffing import diff_documents
 from deeperrag.engine import AdaptiveRAGEngine
 from deeperrag.eval.runner import run_evaluation
 from deeperrag.ingest import ingest_paths
@@ -91,6 +92,10 @@ def _format_human_answer(resp: QueryResponse) -> str:
 
 def _cmd_ingest(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
+    if args.ocr:
+        cfg.chunking.ocr_enabled = True
+    if args.ocr_backend:
+        cfg.chunking.ocr_backend = args.ocr_backend
     store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
     try:
         embedder = build_embedder(cfg)
@@ -112,6 +117,7 @@ def _cmd_ingest(args: argparse.Namespace) -> int:
                 f"unchanged={report.docs_unchanged}, nodes={report.nodes_created}, "
                 f"spans={report.spans_created}, links={report.links_created}, "
                 f"definitions={report.definitions_created}, embed_tok={report.embedding_tokens}, "
+                f"vecs_embedded={report.vectors_embedded}, vecs_reused={report.vectors_reused}, "
                 f"total={report.total_ms:.1f} ms"
             )
             for w in report.extraction_warnings:
@@ -126,8 +132,10 @@ def _cmd_status(args: argparse.Namespace) -> int:
     store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
     try:
         summary = store.status_summary()
+        health = store.health_audit() if args.health else None
         if args.json:
-            print(json.dumps(summary, indent=2))
+            out_obj = {**summary, "health": health} if health is not None else summary
+            print(json.dumps(out_obj, indent=2))
         else:
             print(f"Index: {summary['db_path']} (journal={summary['journal_mode']})")
             print(
@@ -147,6 +155,16 @@ def _cmd_status(args: argparse.Namespace) -> int:
                 for item in summary["flagged_documents"]:
                     for w in item["warnings"]:
                         print(f"  - {w}")
+            if health is not None:
+                print(
+                    f"Health score: {health['health_score']}/100 | "
+                    f"Cards: {health['card_coverage_pct']}% | "
+                    f"Link resolution: {health['link_resolution_pct']}% | "
+                    f"Orphan sections: {health['orphan_sections']} | "
+                    f"Scan pages: {health['scan_page_pct']}%"
+                )
+                for issue in health["issues"]:
+                    print(f"  - {issue}")
         return 0
     finally:
         store.close()
@@ -307,6 +325,78 @@ def _cmd_serve_mcp(args: argparse.Namespace) -> int:
         store.close()
 
 
+def _cmd_plan_read(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        plan = store.plan_document_read(args.doc_id, max_tokens_per_chunk=args.chunk_tokens)
+        if args.json:
+            print(json.dumps({"doc_id": args.doc_id, "total_chunks": len(plan), "chunks": plan}, indent=2))
+        else:
+            print(f"Plan for {args.doc_id}: {len(plan)} lossless section-aligned chunk(s)")
+            for c in plan:
+                print(
+                    f"  chunk {c['chunk_index']}: {c['span_count']} spans ({c['token_count']} tok, "
+                    f"{c['start_locator']} to {c['end_locator']}) | sections={c['sections']}"
+                )
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_read_chunk(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        chunk = store.read_document_chunk(
+            args.doc_id, args.chunk_index, max_tokens_per_chunk=args.chunk_tokens
+        )
+        if chunk is None:
+            print(f"Chunk {args.chunk_index} not found for {args.doc_id}", file=sys.stderr)
+            return 1
+        if args.json:
+            print(json.dumps(chunk, indent=2))
+        else:
+            print(
+                f"Chunk {chunk['chunk_index'] + 1}/{chunk['total_chunks']} of {args.doc_id} "
+                f"({chunk['span_count']} spans, {chunk['token_count']} tok, "
+                f"{chunk['start_locator']} to {chunk['end_locator']})"
+            )
+            for sp in chunk["spans"]:
+                print(f"\n[{sp['span_id']}] {sp['locator']} | {sp['heading_path']}\n{sp['original_text']}")
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_diff(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        result = diff_documents(store, args.doc_a, args.doc_b)
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            s = result["summary"]
+            print(
+                f"Diff: {result['doc_a']['title']} vs {result['doc_b']['title']} | "
+                f"modified={s['modified']}, added={s['added']}, removed={s['removed']}, unchanged={s['unchanged']}"
+            )
+            for m in result["modified"]:
+                vc = m["value_changes"]
+                print(
+                    f"  MODIFIED [{m['clause_key']}] (sim={m['similarity']}): "
+                    f"removed={vc['removed_values']} added={vc['added_values']}"
+                )
+            for a in result["added"]:
+                print(f"  ADDED    [{a['clause_key']}] ({a['locator']}): {a['text'][:120]}")
+            for r in result["removed"]:
+                print(f"  REMOVED  [{r['clause_key']}] ({r['locator']}): {r['text'][:120]}")
+        return 0
+    finally:
+        store.close()
+
+
 def _cmd_audit(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
@@ -376,6 +466,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_ing.add_argument("--db", default=None, help="Path to SQLite index database.")
     p_ing.add_argument("--config", default=None, help="Path to TOML configuration file.")
     p_ing.add_argument("--tag", action="append", default=[], help="Attach scope tag to ingested documents.")
+    p_ing.add_argument("--ocr", action="store_true", help="Enable OCR on image-only scanned PDF pages (Docling v2.0 default).")
+    p_ing.add_argument("--ocr-backend", choices=["docling", "tesseract", "auto"], default=None, help="Select OCR backend for --ocr.")
     p_ing.add_argument("--rebuild", action="store_true", help="Reset and rebuild index from scratch.")
     p_ing.add_argument("--json", action="store_true", help="Emit JSON report.")
     p_ing.set_defaults(func=_cmd_ingest)
@@ -383,6 +475,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("status", help="Show index statistics, vector RAM, and extraction warnings.")
     p_st.add_argument("--db", default=None)
     p_st.add_argument("--config", default=None)
+    p_st.add_argument("--health", action="store_true", help="Compute 0 to 100 graph and index health audit.")
     p_st.add_argument("--json", action="store_true")
     p_st.set_defaults(func=_cmd_status)
 
@@ -456,6 +549,31 @@ def build_parser() -> argparse.ArgumentParser:
     p_aud.add_argument("--config", default=None)
     p_aud.add_argument("--json", action="store_true")
     p_aud.set_defaults(func=_cmd_audit)
+
+    p_pr = sub.add_parser("plan-read", help="Plan lossless section-aligned chunks for whole-document synthesis.")
+    p_pr.add_argument("doc_id", help="Document ID to plan.")
+    p_pr.add_argument("--chunk-tokens", type=int, default=3500)
+    p_pr.add_argument("--db", default=None)
+    p_pr.add_argument("--config", default=None)
+    p_pr.add_argument("--json", action="store_true")
+    p_pr.set_defaults(func=_cmd_plan_read)
+
+    p_rc = sub.add_parser("read-chunk", help="Read one planned lossless whole-document chunk.")
+    p_rc.add_argument("doc_id", help="Document ID.")
+    p_rc.add_argument("chunk_index", type=int, help="Zero-based chunk index from plan-read.")
+    p_rc.add_argument("--chunk-tokens", type=int, default=3500)
+    p_rc.add_argument("--db", default=None)
+    p_rc.add_argument("--config", default=None)
+    p_rc.add_argument("--json", action="store_true")
+    p_rc.set_defaults(func=_cmd_read_chunk)
+
+    p_df = sub.add_parser("diff", help="Run a deterministic clause-level version diff between two documents.")
+    p_df.add_argument("doc_a", help="First document ID, title, or path suffix.")
+    p_df.add_argument("doc_b", help="Second document ID, title, or path suffix.")
+    p_df.add_argument("--db", default=None)
+    p_df.add_argument("--config", default=None)
+    p_df.add_argument("--json", action="store_true")
+    p_df.set_defaults(func=_cmd_diff)
 
     return parser
 

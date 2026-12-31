@@ -8,6 +8,20 @@ from typing import Literal, Protocol, Sequence
 import numpy as np
 
 
+class TokenOverflowError(RuntimeError):
+    """Raised when an upstream LLM API rejects a request with HTTP 400/413 context overflow."""
+
+    def __init__(
+        self,
+        message: str,
+        prompt_tokens: int | None = None,
+        max_context_tokens: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.prompt_tokens = prompt_tokens
+        self.max_context_tokens = max_context_tokens
+
+
 @dataclass(frozen=True)
 class ChatMessage:
     role: Literal["system", "user", "assistant"]

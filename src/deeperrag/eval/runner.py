@@ -343,6 +343,8 @@ def run_evaluation(
     cumulative_live_usd = 0.0
 
     for m in active_modes:
+        # Clear query-embedding cache before each mode so warm benchmark latency stays strictly fair
+        engine.clear_query_cache()
         for item in dataset:
             if is_live and not is_local_live and cumulative_live_usd >= effective_eval_cap:
                 raise RuntimeError(
@@ -380,6 +382,8 @@ def run_evaluation(
                 "total_generation_input_tokens": resp.usage.total_generation_input_tokens,
                 "total_generation_output_tokens": resp.usage.total_generation_output_tokens,
                 "total_cached_input_tokens": resp.usage.total_cached_input_tokens,
+                "kv_cache_hit_rate_pct": resp.usage.kv_cache_hit_rate_pct,
+                "folded_tokens_saved": resp.usage.folded_tokens_saved,
                 "live_cost_usd": resp.usage.total_cost_usd if is_live else None,
                 "simulated_cost_usd": round(sim_cost, 8),
                 "warm_latency_ms": resp.timings.total_ms,
@@ -420,6 +424,8 @@ def run_evaluation(
                 "borderless_table",
                 "multi_doc_routing",
                 "clue_chain_multihop",
+                "glossary_synonym",
+                "multi_format_office",
             )
         ]
 
@@ -553,6 +559,13 @@ def run_evaluation(
             "mean_output_tokens": round(
                 sum(r["total_generation_output_tokens"] for r in recs) / max(1, len(recs)), 1
             ),
+            "kv_cache_hit_rate_pct": round(
+                100.0
+                * sum(r["total_cached_input_tokens"] for r in recs)
+                / max(1, sum(r["total_generation_input_tokens"] for r in recs)),
+                2,
+            ),
+            "total_folded_tokens_saved": sum(r.get("folded_tokens_saved", 0) for r in recs),
             "mean_llm_calls": round(
                 sum((r["planner_calls"] + r["answer_calls"]) for r in recs) / max(1, len(recs)), 3
             ),

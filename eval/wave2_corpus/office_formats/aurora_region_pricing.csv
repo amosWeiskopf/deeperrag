@@ -1,0 +1,5 @@
+Region,Storage_Per_TB_USD,Egress_Per_TB_USD,Archive_Per_TB_USD
+US-East,$21,$80,$4
+EU-Central,$24,$86,$5
+AP-Northeast,$27,$94,$6
+SA-East,$31,$112,$7

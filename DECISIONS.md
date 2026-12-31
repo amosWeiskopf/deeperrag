@@ -88,3 +88,27 @@ External AI agents often bring their own frontier reasoning model and only need 
 ## 13. Offline Replay Cassettes and Paired Bootstrap Confidence Intervals
 
 `providers/cassettes.py` wraps any `ChatModel` with SHA-256 request-keyed JSONL recording (`--record-cassettes`) and strict offline replay (`--replay-cassettes`, failing fast on cassette misses), allowing live-LLM benchmarks to be re-graded or re-analyzed at zero marginal dollar cost. `eval/runner.py` computes 5,000-resample paired bootstrap 95% confidence intervals (fixed seed `42`) comparing `adaptive` against `dense`, `hybrid`, `hybrid_matched`, and `deep` across complete coverage, evidence recall, packed tokens, and live supported accuracy.
+
+## 14. Domain Glossary Expansion, Heading Priors, and Page Concentration Boosting (Wave 2)
+
+`query_enhance.py` augments only the BM25 lexical channel (and `routing._contains_term` slot checking) with finance, security, and legal abbreviations (`capex`, `fcf`, `ebitda`, `mfa`, `rto`, `rpo`, `buyback`, plus user TOML overrides) while keeping dense query embeddings untouched to avoid semantic drift. Calibrated heading priors (`heading_intent_boost = 0.12`) reward matching section paths, multi-hit page concentration boosting rewards pages with multiple distinct hits, and optional `per_page_cap` prevents a single noisy page from filling all fast-path slots when unpinned.
+
+## 15. Whole-Document Section-Aligned Sweeping (`plan_read` and `read_chunk`)
+
+Top-k search structurally omits passages needed for whole-document synthesis ("list all obligations across this MSA"). `store.plan_document_read` and `store.read_document_chunk` partition 100% of a document's spans cleanly along top-level section boundaries within `max_tokens_per_chunk`, exposed via both CLI (`rag plan-read`, `rag read-chunk`) and read-only MCP tools (`plan_read`, `read_chunk`).
+
+## 16. Pure-Stdlib Office/HTML/CSV Parsers, Clause Diffing, and Selective Docling v2.0 OCR
+
+`ingest/office_parser.py` parses `.docx` (`word/document.xml`), `.pptx` (`ppt/slides/slideN.xml`), `.html`/`.htm` (stripping `<script>`/`<style>`), and `.csv`/`.tsv` using Python's standard library alone (`zipfile`, `xml.etree.ElementTree`, `html.parser`, `csv`), feeding directly into the shared tree and row-level table pipeline with zero extra base dependencies. `diffing.py` (`rag diff` and MCP `diff_documents`) aligns clauses and table rows across two document revisions and extracts removed/added numeric values and units.
+
+For scanned `image_only` PDF pages, `ingest/ocr.py` defaults to **Docling v2.0** (`uv sync --extra ocr`, `docling>=2.0.0`), extracting ONLY flagged scanned pages into single-page temporary PDFs before invoking `DocumentConverter` with `PdfFormatOption` and `PdfPipelineOptions(do_ocr=True, do_table_structure=True)` so text-selectable pages pay zero OCR overhead. Recovered headings, paragraphs, and scanned Markdown tables are tagged with `extraction_flags = ["ocr_fallback"]`; `ocr_backend = "auto"` gracefully falls back to local `tesseract` when Docling is not installed.
+
+## 17. Leaf-Level Incremental Re-Indexing, Query-Embedding LRU, and Reversible Table Folding
+
+On document updates (`ingest/pipeline.py`), `store.get_document_vector_cache` maps existing `sha256(search_text)` hashes to stored `float32` vectors so editing 1 section of a multi-section document reuses cached vectors for every unchanged node and embeds only modified nodes. `AdaptiveRAGEngine` maintains a bounded `OrderedDict` LRU cache for query embeddings (`embeddings.query_cache_size = 256`), explicitly cleared between modes in `rag eval` to prevent cross-mode warm-latency inflation.
+
+`folding.py` folds repeated identical caption, unit, header, and footnote boilerplate across sibling row spans sharing the same `table_id` inside LLM prompts and `ContextPack.rendered_text`, saving tokens losslessly without touching `EvidenceSpan.original_text` so citation offsets stay exact.
+
+## 18. Upstream Token-Overflow Self-Calibration, KV-Cache Hit Rate, and Index Health Audit
+
+`providers/chat.py` parses OpenAI and Anthropic HTTP 400/413 context-overflow responses into `TokenOverflowError(prompt_tokens, max_context_tokens)`. On overflow, `engine.ask` calibrates a local token-scale factor from the reported ratio, trims trailing non-critical spans to fit exact remaining headroom, and retries once cleanly. `BudgetLedger` and `eval/runner.py` report `kv_cache_hit_rate_pct`, and `store.health_audit()` (`rag status --health`) computes a deterministic 0 to 100 index health score across unresolved links, card coverage, orphan sections, scan page percentage, and unreliable table flags.

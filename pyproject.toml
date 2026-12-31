@@ -21,6 +21,9 @@ dependencies = [
 dev = [
     "pytest>=8.2.0",
 ]
+ocr = [
+    "docling>=2.0.0",
+]
 
 [project.scripts]
 rag = "deeperrag.cli:main"

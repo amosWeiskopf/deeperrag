@@ -16,12 +16,19 @@ header_footer_page_ratio = 0.60
 llm_summaries_enabled = false
 row_level_tables = true
 row_level_min_rows = 4
+# Opt-in OCR on image-only scanned PDF pages (Docling v2.0 default; install with: uv sync --extra ocr)
+ocr_enabled = false
+ocr_backend = "docling"
+ocr_docling_engine = "auto"
+ocr_force_full_page = true
+ocr_languages = ["en"]
 
 [embeddings]
 provider = "fastembed"
 model_name = "BAAI/bge-small-en-v1.5"
 cache_dir = "~/.cache/deeperrag/models"
 batch_size = 32
+query_cache_size = 256
 
 [reranker]
 enabled = false
@@ -50,6 +57,11 @@ route_sure = 0.75
 route_boost_weight = 0.35
 card_name_bonus = 2.0
 card_year_bonus = 1.0
+glossary_expansion_enabled = true
+heading_intent_boost = 0.12
+page_boost_weight = 0.08
+per_page_cap = 0
+fold_repeated_table_headers = true
 
 [routing]
 enable_secondary_heuristics = true

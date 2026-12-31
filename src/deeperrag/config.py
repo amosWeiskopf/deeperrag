@@ -45,6 +45,11 @@ class ChunkingConfig(BaseModel):
     llm_summaries_enabled: bool = False
     row_level_tables: bool = True
     row_level_min_rows: int = 4
+    ocr_enabled: bool = False
+    ocr_backend: Literal["docling", "tesseract", "auto"] = "docling"
+    ocr_docling_engine: Literal["auto", "rapidocr", "easyocr", "tesseract"] = "auto"
+    ocr_force_full_page: bool = True
+    ocr_languages: list[str] = Field(default_factory=lambda: ["en"])
 
 
 class EmbeddingsConfig(BaseModel):
@@ -52,6 +57,7 @@ class EmbeddingsConfig(BaseModel):
     model_name: str = "BAAI/bge-small-en-v1.5"
     cache_dir: str = "~/.cache/deeperrag/models"
     batch_size: int = 32
+    query_cache_size: int = 256
 
 
 class RerankerConfig(BaseModel):
@@ -82,6 +88,12 @@ class RetrievalConfig(BaseModel):
     route_boost_weight: float = 0.35
     card_name_bonus: float = 2.0
     card_year_bonus: float = 1.0
+    glossary_expansion_enabled: bool = True
+    glossary: dict[str, list[str]] = Field(default_factory=dict)
+    heading_intent_boost: float = 0.12
+    page_boost_weight: float = 0.08
+    per_page_cap: int = 0
+    fold_repeated_table_headers: bool = True
 
 
 class RoutingConfig(BaseModel):

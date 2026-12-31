@@ -2,7 +2,7 @@
   "metadata": {
     "dataset_path": "/home/amos/amos_projects/deeperrag/eval/wave1_hard.jsonl",
     "dataset_sha256": "ad0531546e0f209d286e5a36a118519ee7d423eb92cbb3f9f7462bf5273f1855",
-    "config_sha256": "1625cdede3020d17ad0c7d403daea05bc769eed1ab5c12ab1d92f15d9d867af3",
+    "config_sha256": "45d80ecbc1a7e64769bffd5f6ebbcb2a2f1614ad7c964a2a64b6af6f9c8f32ee",
     "corpus_sha256": "f4beb82616f41a17582e1629f2b94f792a9b091361c8788774609b0e4f6dd336",
     "embedding_model": "BAAI/bge-small-en-v1.5",
     "tokenizer_id": "tiktoken:cl100k_base",
@@ -32,16 +32,18 @@
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
       "mean_packed_tokens": 350.3,
-      "mean_input_tokens": 948.6,
-      "mean_output_tokens": 168.5,
+      "mean_input_tokens": 893.9,
+      "mean_output_tokens": 167.4,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 766,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 33.5,
-      "warm_p95_ms": 46.27,
-      "retrieval_p50_ms": 29.65,
-      "retrieval_p95_ms": 42.29,
+      "warm_p50_ms": 36.7,
+      "warm_p95_ms": 51.49,
+      "retrieval_p50_ms": 32.17,
+      "retrieval_p95_ms": 47.13,
       "cold_sample_size": 6,
-      "cold_p50_ms": 32.29,
-      "cold_p95_ms": 35.21,
+      "cold_p50_ms": 35.34,
+      "cold_p95_ms": 62.65,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 4,
@@ -60,10 +62,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00024339,
-        "mean_fast_usd": 0.00024339,
+        "mean_usd": 0.00023454,
+        "mean_fast_usd": 0.00023454,
         "mean_escalated_usd": 0.0,
-        "decomposition_check_usd": 0.00024339,
+        "decomposition_check_usd": 0.00023454,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -114,7 +116,7 @@
       "answerable_n": 12,
       "unanswerable_n": 2,
       "hard_n": 12,
-      "evidence_recall_mean": 0.7361,
+      "evidence_recall_mean": 0.7639,
       "complete_coverage_count": 6,
       "complete_coverage_pct": 50.0,
       "hard_complete_coverage_count": 6,
@@ -123,17 +125,19 @@
       "escalation_rate_pct": 0.0,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 347.3,
-      "mean_input_tokens": 945.0,
-      "mean_output_tokens": 182.1,
+      "mean_packed_tokens": 346.4,
+      "mean_input_tokens": 869.5,
+      "mean_output_tokens": 181.4,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 1041,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 39.19,
-      "warm_p95_ms": 49.93,
-      "retrieval_p50_ms": 35.65,
-      "retrieval_p95_ms": 46.12,
+      "warm_p50_ms": 41.94,
+      "warm_p95_ms": 58.71,
+      "retrieval_p50_ms": 38.02,
+      "retrieval_p95_ms": 54.16,
       "cold_sample_size": 6,
-      "cold_p50_ms": 33.57,
-      "cold_p95_ms": 39.16,
+      "cold_p50_ms": 35.33,
+      "cold_p95_ms": 41.48,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 6
@@ -151,10 +155,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00025104,
-        "mean_fast_usd": 0.00025104,
+        "mean_usd": 0.00023928,
+        "mean_fast_usd": 0.00023928,
         "mean_escalated_usd": 0.0,
-        "decomposition_check_usd": 0.00025104,
+        "decomposition_check_usd": 0.00023928,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -166,14 +170,14 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 507.7
+          "mean_packed_tokens": 513.7
         },
         "clue_chain_multihop": {
           "n": 6,
           "answerable_n": 6,
           "complete_coverage_count": 0,
           "complete_coverage_pct": 0.0,
-          "mean_evidence_recall": 0.4722,
+          "mean_evidence_recall": 0.5278,
           "escalation_count": 0,
           "escalation_pct": 0.0,
           "mean_packed_tokens": 213.8
@@ -186,7 +190,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 460.0
+          "mean_packed_tokens": 456.0
         },
         "unanswerable": {
           "n": 2,
@@ -196,7 +200,7 @@
           "mean_evidence_recall": null,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 338.0
+          "mean_packed_tokens": 328.5
         }
       }
     },
@@ -214,17 +218,19 @@
       "escalation_rate_pct": 0.0,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 592.6,
-      "mean_input_tokens": 1457.6,
-      "mean_output_tokens": 184.7,
+      "mean_packed_tokens": 601.9,
+      "mean_input_tokens": 1347.4,
+      "mean_output_tokens": 183.4,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 1655,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 43.16,
-      "warm_p95_ms": 60.01,
-      "retrieval_p50_ms": 38.7,
-      "retrieval_p95_ms": 54.59,
+      "warm_p50_ms": 50.7,
+      "warm_p95_ms": 67.03,
+      "retrieval_p50_ms": 45.05,
+      "retrieval_p95_ms": 60.05,
       "cold_sample_size": 6,
-      "cold_p50_ms": 36.7,
-      "cold_p95_ms": 46.34,
+      "cold_p50_ms": 39.89,
+      "cold_p95_ms": 48.04,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 4
@@ -242,10 +248,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00032948,
-        "mean_fast_usd": 0.00032948,
+        "mean_usd": 0.00031217,
+        "mean_fast_usd": 0.00031217,
         "mean_escalated_usd": 0.0,
-        "decomposition_check_usd": 0.00032948,
+        "decomposition_check_usd": 0.00031217,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -257,7 +263,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 953.0
+          "mean_packed_tokens": 992.3
         },
         "clue_chain_multihop": {
           "n": 6,
@@ -267,7 +273,7 @@
           "mean_evidence_recall": 0.6944,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 413.7
+          "mean_packed_tokens": 410.3
         },
         "multi_doc_routing": {
           "n": 3,
@@ -287,7 +293,7 @@
           "mean_evidence_recall": null,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 649.5
+          "mean_packed_tokens": 665.5
         }
       }
     },
@@ -305,17 +311,19 @@
       "escalation_rate_pct": 57.14,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 350.9,
-      "mean_input_tokens": 1027.1,
-      "mean_output_tokens": 179.4,
+      "mean_packed_tokens": 340.1,
+      "mean_input_tokens": 986.5,
+      "mean_output_tokens": 176.2,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 405,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 52.39,
-      "warm_p95_ms": 91.28,
-      "retrieval_p50_ms": 48.31,
-      "retrieval_p95_ms": 86.83,
+      "warm_p50_ms": 49.77,
+      "warm_p95_ms": 124.53,
+      "retrieval_p50_ms": 45.86,
+      "retrieval_p95_ms": 118.64,
       "cold_sample_size": 6,
-      "cold_p50_ms": 32.0,
-      "cold_p95_ms": 37.37,
+      "cold_p50_ms": 32.89,
+      "cold_p95_ms": 41.46,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 1
@@ -333,10 +341,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00026172,
-        "mean_fast_usd": 0.00020515,
-        "mean_escalated_usd": 0.00030414,
-        "decomposition_check_usd": 0.00026172,
+        "mean_usd": 0.0002537,
+        "mean_fast_usd": 0.00019598,
+        "mean_escalated_usd": 0.000297,
+        "decomposition_check_usd": 0.0002537,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -348,7 +356,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 227.7
+          "mean_packed_tokens": 217.3
         },
         "clue_chain_multihop": {
           "n": 6,
@@ -358,7 +366,7 @@
           "mean_evidence_recall": 0.8889,
           "escalation_count": 6,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 433.8
+          "mean_packed_tokens": 430.5
         },
         "multi_doc_routing": {
           "n": 3,
@@ -368,7 +376,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 110.3
+          "mean_packed_tokens": 114.7
         },
         "unanswerable": {
           "n": 2,
@@ -378,7 +386,7 @@
           "mean_evidence_recall": null,
           "escalation_count": 2,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 647.5
+          "mean_packed_tokens": 591.0
         }
       }
     },
@@ -396,17 +404,19 @@
       "escalation_rate_pct": 57.14,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 350.9,
-      "mean_input_tokens": 1027.1,
-      "mean_output_tokens": 179.4,
+      "mean_packed_tokens": 340.1,
+      "mean_input_tokens": 986.5,
+      "mean_output_tokens": 176.2,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 405,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 56.92,
-      "warm_p95_ms": 95.25,
-      "retrieval_p50_ms": 52.03,
-      "retrieval_p95_ms": 89.84,
+      "warm_p50_ms": 60.79,
+      "warm_p95_ms": 123.95,
+      "retrieval_p50_ms": 55.55,
+      "retrieval_p95_ms": 118.38,
       "cold_sample_size": 6,
-      "cold_p50_ms": 31.18,
-      "cold_p95_ms": 37.84,
+      "cold_p50_ms": 35.91,
+      "cold_p95_ms": 43.81,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 1
@@ -424,10 +434,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00026172,
-        "mean_fast_usd": 0.00020515,
-        "mean_escalated_usd": 0.00030414,
-        "decomposition_check_usd": 0.00026172,
+        "mean_usd": 0.0002537,
+        "mean_fast_usd": 0.00019598,
+        "mean_escalated_usd": 0.000297,
+        "decomposition_check_usd": 0.0002537,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -439,7 +449,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 227.7
+          "mean_packed_tokens": 217.3
         },
         "clue_chain_multihop": {
           "n": 6,
@@ -449,7 +459,7 @@
           "mean_evidence_recall": 0.8889,
           "escalation_count": 6,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 433.8
+          "mean_packed_tokens": 430.5
         },
         "multi_doc_routing": {
           "n": 3,
@@ -459,7 +469,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 110.3
+          "mean_packed_tokens": 114.7
         },
         "unanswerable": {
           "n": 2,
@@ -469,7 +479,7 @@
           "mean_evidence_recall": null,
           "escalation_count": 2,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 647.5
+          "mean_packed_tokens": 591.0
         }
       }
     },
@@ -487,17 +497,19 @@
       "escalation_rate_pct": 100.0,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 597.1,
-      "mean_input_tokens": 1462.4,
-      "mean_output_tokens": 185.2,
+      "mean_packed_tokens": 592.5,
+      "mean_input_tokens": 1345.9,
+      "mean_output_tokens": 183.9,
+      "kv_cache_hit_rate_pct": 0.0,
+      "total_folded_tokens_saved": 1560,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 57.49,
-      "warm_p95_ms": 97.86,
-      "retrieval_p50_ms": 52.95,
-      "retrieval_p95_ms": 93.47,
+      "warm_p50_ms": 58.69,
+      "warm_p95_ms": 121.7,
+      "retrieval_p50_ms": 52.91,
+      "retrieval_p95_ms": 116.97,
       "cold_sample_size": 6,
-      "cold_p50_ms": 44.14,
-      "cold_p95_ms": 56.54,
+      "cold_p50_ms": 52.33,
+      "cold_p95_ms": 63.24,
       "failure_taxonomy": {
         "false_answer_on_unanswerable": 1,
         "packing_drop": 2
@@ -515,10 +527,10 @@
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "gpt-4o-mini",
-        "mean_usd": 0.00033048,
+        "mean_usd": 0.00031219,
         "mean_fast_usd": 0.0,
-        "mean_escalated_usd": 0.00033048,
-        "decomposition_check_usd": 0.00033048,
+        "mean_escalated_usd": 0.00031219,
+        "decomposition_check_usd": 0.00031219,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -530,7 +542,7 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 3,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 942.7
+          "mean_packed_tokens": 962.0
         },
         "clue_chain_multihop": {
           "n": 6,
@@ -540,7 +552,7 @@
           "mean_evidence_recall": 0.8333,
           "escalation_count": 6,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 430.2
+          "mean_packed_tokens": 428.5
         },
         "multi_doc_routing": {
           "n": 3,
@@ -560,7 +572,7 @@
           "mean_evidence_recall": null,
           "escalation_count": 2,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 647.5
+          "mean_packed_tokens": 591.0
         }
       }
     }
@@ -574,9 +586,9 @@
     "missed_escalations": 0,
     "wasted_escalations": 1,
     "cost_basis": "simulated_token_projection",
-    "adaptive_vs_hybrid_cost_ratio": 1.043,
+    "adaptive_vs_hybrid_cost_ratio": 1.06,
     "within_1_5x_target": true,
-    "break_even_p_for_1_0x_hybrid": 0.4636,
+    "break_even_p_for_1_0x_hybrid": 0.4286,
     "break_even_p_for_1_5x_hybrid": 1.0
   },
   "bootstrap_95_ci": {
@@ -601,9 +613,9 @@
       },
       "packed_tokens": {
         "n": 14,
-        "diff": 0.5714,
-        "ci_95_low": -152.6661,
-        "ci_95_high": 148.7196,
+        "diff": -10.2143,
+        "ci_95_low": -159.2946,
+        "ci_95_high": 133.2875,
         "won": 8,
         "lost": 6,
         "tied": 0
@@ -621,18 +633,18 @@
       },
       "evidence_recall": {
         "n": 12,
-        "diff": 0.2083,
+        "diff": 0.1805,
         "ci_95_low": 0.0694,
-        "ci_95_high": 0.3611,
+        "ci_95_high": 0.3055,
         "won": 5,
         "lost": 0,
         "tied": 7
       },
       "packed_tokens": {
         "n": 14,
-        "diff": 3.5714,
-        "ci_95_low": -148.5018,
-        "ci_95_high": 149.2304,
+        "diff": -6.2857,
+        "ci_95_low": -155.4339,
+        "ci_95_high": 136.1571,
         "won": 8,
         "lost": 6,
         "tied": 0
@@ -659,9 +671,9 @@
       },
       "packed_tokens": {
         "n": 14,
-        "diff": -241.7143,
-        "ci_95_low": -414.2286,
-        "ci_95_high": -86.1982,
+        "diff": -261.7857,
+        "ci_95_low": -436.8643,
+        "ci_95_high": -100.5518,
         "won": 5,
         "lost": 7,
         "tied": 2
@@ -688,9 +700,9 @@
       },
       "packed_tokens": {
         "n": 14,
-        "diff": -246.2857,
-        "ci_95_low": -411.8839,
-        "ci_95_high": -92.6411,
+        "diff": -252.4286,
+        "ci_95_low": -422.0804,
+        "ci_95_high": -96.7143,
         "won": 4,
         "lost": 8,
         "tied": 2
@@ -704,59 +716,59 @@
       "hard_complete_coverage_pct": 58.33,
       "supported_accuracy_pct": null,
       "mean_packed_tokens": 350.3,
-      "mean_cost_usd": 0.00024339,
+      "mean_cost_usd": 0.00023454,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 46.27
+      "warm_p95_ms": 51.49
     },
     {
       "mode": "hybrid",
       "complete_coverage_pct": 50.0,
       "hard_complete_coverage_pct": 50.0,
       "supported_accuracy_pct": null,
-      "mean_packed_tokens": 347.3,
-      "mean_cost_usd": 0.00025104,
+      "mean_packed_tokens": 346.4,
+      "mean_cost_usd": 0.00023928,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 49.93
+      "warm_p95_ms": 58.71
     },
     {
       "mode": "hybrid_matched",
       "complete_coverage_pct": 66.67,
       "hard_complete_coverage_pct": 66.67,
       "supported_accuracy_pct": null,
-      "mean_packed_tokens": 592.6,
-      "mean_cost_usd": 0.00032948,
+      "mean_packed_tokens": 601.9,
+      "mean_cost_usd": 0.00031217,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 60.01
+      "warm_p95_ms": 67.03
     },
     {
       "mode": "adaptive",
       "complete_coverage_pct": 91.67,
       "hard_complete_coverage_pct": 91.67,
       "supported_accuracy_pct": null,
-      "mean_packed_tokens": 350.9,
-      "mean_cost_usd": 0.00026172,
+      "mean_packed_tokens": 340.1,
+      "mean_cost_usd": 0.0002537,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 91.28
+      "warm_p95_ms": 124.53
     },
     {
       "mode": "adaptive_no_planner",
       "complete_coverage_pct": 91.67,
       "hard_complete_coverage_pct": 91.67,
       "supported_accuracy_pct": null,
-      "mean_packed_tokens": 350.9,
-      "mean_cost_usd": 0.00026172,
+      "mean_packed_tokens": 340.1,
+      "mean_cost_usd": 0.0002537,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 95.25
+      "warm_p95_ms": 123.95
     },
     {
       "mode": "deep",
       "complete_coverage_pct": 83.33,
       "hard_complete_coverage_pct": 83.33,
       "supported_accuracy_pct": null,
-      "mean_packed_tokens": 597.1,
-      "mean_cost_usd": 0.00033048,
+      "mean_packed_tokens": 592.5,
+      "mean_cost_usd": 0.00031219,
       "cost_basis": "simulated_token_projection",
-      "warm_p95_ms": 97.86
+      "warm_p95_ms": 121.7
     }
   ],
   "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset /home/amos/amos_projects/deeperrag/eval/wave1_hard.jsonl --db .rag/wave1_bench.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep"

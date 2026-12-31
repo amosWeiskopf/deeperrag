@@ -10,6 +10,12 @@ import numpy as np
 from deeperrag.budget import BudgetLedger
 from deeperrag.cards import select_document_route
 from deeperrag.config import AppConfig, QueryMode
+from deeperrag.query_enhance import (
+    apply_page_boost_and_diversity,
+    compute_heading_prior_multiplier,
+    expand_query_with_glossary,
+    infer_heading_intents,
+)
 from deeperrag.models import (
     EvidenceCheckResult,
     EvidenceSpan,
@@ -59,8 +65,15 @@ def retrieve_initial_leaves(
 
     routed_doc_ids: list[str] = []
     route_decision = "off"
+    glossary_expansions: list[str] = []
     card_score_map: dict[str, float] = {}
     effective_scope = scope
+
+    # Domain glossary query expansion for BM25 lexical channel (non-dense modes)
+    bm25_query = question
+    if mode != "dense" and r.glossary_expansion_enabled:
+        bm25_query, glossary_expansions = expand_query_with_glossary(question, r.glossary)
+    heading_intents = infer_heading_intents(question) if mode != "dense" else []
 
     # Name/year-aware Document Card routing for multi-document corpora (skip on pure dense baseline)
     if mode != "dense" and r.route_mode != "off" and r.route_docs > 0:
@@ -95,13 +108,13 @@ def retrieve_initial_leaves(
         ranked_nodes = [(nid, d_score, d_score, 0.0) for nid, d_score in dense_hits]
         channel = "dense"
     else:
-        bm25_hits = store.search_bm25_nodes(question, effective_scope, {"leaf"}, top_k=cand_k)
+        bm25_hits = store.search_bm25_nodes(bm25_query, effective_scope, {"leaf"}, top_k=cand_k)
         # Fallback to full user scope if a pinned document produced zero hits
         if route_decision == "pinned" and not dense_hits and not bm25_hits:
             route_decision = "fallback_unpinned"
             effective_scope = scope
             dense_hits = store.search_dense_nodes(query_vec, scope, {"leaf"}, top_k=cand_k)
-            bm25_hits = store.search_bm25_nodes(question, scope, {"leaf"}, top_k=cand_k)
+            bm25_hits = store.search_bm25_nodes(bm25_query, scope, {"leaf"}, top_k=cand_k)
         fused = reciprocal_rank_fusion(
             dense_hits,
             bm25_hits,
@@ -127,7 +140,11 @@ def retrieve_initial_leaves(
             seen_span_ids.add(sp.span_id)
             boosted_rrf = rrf_s
             if route_decision == "boost" and sp.doc_id in card_score_map:
-                boosted_rrf = rrf_s * (1.0 + r.route_boost_weight * card_score_map[sp.doc_id])
+                boosted_rrf = boosted_rrf * (1.0 + r.route_boost_weight * card_score_map[sp.doc_id])
+            if mode != "dense" and heading_intents and r.heading_intent_boost > 0.0:
+                boosted_rrf = boosted_rrf * compute_heading_prior_multiplier(
+                    sp.heading_path, heading_intents, boost_weight=r.heading_intent_boost
+                )
             candidates.append(
                 sp.model_copy(
                     update={
@@ -138,8 +155,15 @@ def retrieve_initial_leaves(
                     }
                 )
             )
-    if route_decision == "boost":
+    if mode != "dense":
         candidates.sort(key=lambda sp: (-sp.rrf_score, -sp.dense_score, sp.span_id))
+        # Apply multi-hit page concentration boost and optional per-page diversity cap (skip cap when pinned)
+        eff_page_cap = 0 if route_decision == "pinned" else r.per_page_cap
+        candidates = apply_page_boost_and_diversity(
+            candidates,
+            page_boost_weight=r.page_boost_weight,
+            per_page_cap=eff_page_cap,
+        )
 
     # Apply optional reranker consistently across comparable modes
     if reranker is not None and candidates:

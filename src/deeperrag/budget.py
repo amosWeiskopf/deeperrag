@@ -45,6 +45,7 @@ class BudgetLedger:
         self.total_generation_output_tokens = 0
         self.packed_context_tokens = 0
         self.packed_span_count = 0
+        self.folded_tokens_saved = 0
 
         self._known_cost_usd = 0.0
         self._has_unknown_cost = False
@@ -297,6 +298,7 @@ class BudgetLedger:
 
         total_cached = sum(c.cached_input_tokens for c in pln_calls + ans_calls)
         total_gen_in = sum(c.input_tokens for c in pln_calls + ans_calls)
+        kv_hit_pct = round(100.0 * total_cached / total_gen_in, 2) if total_gen_in > 0 else 0.0
         total_cost = None if self._has_unknown_cost else round(self._known_cost_usd, 8)
 
         return UsageSummary(
@@ -319,6 +321,8 @@ class BudgetLedger:
             total_generation_output_tokens=sum(c.output_tokens for c in pln_calls + ans_calls),
             total_cached_input_tokens=total_cached,
             total_uncached_input_tokens=max(0, total_gen_in - total_cached),
+            kv_cache_hit_rate_pct=kv_hit_pct,
+            folded_tokens_saved=self.folded_tokens_saved,
             total_cost_usd=total_cost,
             has_estimated_counts=self._has_estimated_counts,
             has_unknown_cost=self._has_unknown_cost,

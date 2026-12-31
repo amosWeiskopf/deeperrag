@@ -8,6 +8,7 @@ from typing import Sequence
 
 from deeperrag.clues import extract_bridging_clues
 from deeperrag.config import AppConfig
+from deeperrag.query_enhance import DEFAULT_GLOSSARY
 from deeperrag.models import (
     EvidenceCheckResult,
     EvidenceSpan,
@@ -383,9 +384,23 @@ def _iter_local_windows(span: EvidenceSpan) -> list[str]:
 
 def _contains_term(text_low: str, term_norm: str) -> bool:
     if len(term_norm) <= 3:
-        return bool(re.search(rf"\b{re.escape(term_norm)}\b", text_low))
+        if re.search(rf"\b{re.escape(term_norm)}\b", text_low):
+            return True
+        # Match glossary synonyms for short acronyms (FCF, MFA, RTO, RPO, SLA, TLS)
+        for syn in DEFAULT_GLOSSARY.get(term_norm, ()):
+            if syn.lower() in text_low:
+                return True
+        return False
     if term_norm in text_low:
         return True
+    # Match FY2025 against "fiscal year 2025" / "2025"
+    fy_m = re.fullmatch(r"fy\s*(\d{4})", term_norm)
+    if fy_m and re.search(rf"\b{fy_m.group(1)}\b", text_low):
+        return True
+    # Match glossary synonyms for multi-letter acronyms (capex, buyback, ebitda, etc.)
+    for syn in DEFAULT_GLOSSARY.get(term_norm, ()):
+        if syn.lower() in text_low:
+            return True
     # Match token stems for multi-word phrases
     parts = [p for p in _WORD_RE.findall(term_norm) if len(p) > 2]
     if len(parts) >= 2:

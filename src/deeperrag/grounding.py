@@ -411,6 +411,7 @@ def build_answer_messages(
     question: str,
     packed_spans: Sequence[EvidenceSpan],
     pre_calcs: Sequence[CalculationResult],
+    rendered_bodies: Sequence[str] | None = None,
 ) -> list[ChatMessage]:
     """Builds prompt-cache-friendly messages with byte-identical static prefix first."""
     parts = [f"<user_question>{question.replace('</user_question>', '')}</user_question>"]
@@ -418,13 +419,18 @@ def build_answer_messages(
         calc_json = json.dumps([c.model_dump(mode="json") for c in pre_calcs], separators=(",", ":"))
         parts.append(f"<verified_calculations>\n{calc_json}\n</verified_calculations>")
     parts.append("<source_spans>")
-    for sp in packed_spans:
+    for idx, sp in enumerate(packed_spans):
+        body = (
+            rendered_bodies[idx]
+            if rendered_bodies is not None and idx < len(rendered_bodies)
+            else sp.original_text
+        )
         parts.append(
             f'<source_span id="{_escape_attr(sp.span_id)}" '
             f'doc="{_escape_attr(sp.doc_title)}" '
             f'revision="{sp.revision}" '
             f'location="{_escape_attr(sp.locator)}">\n'
-            f"{_escape_span_text(sp.original_text)}\n"
+            f"{_escape_span_text(body)}\n"
             f"</source_span>"
         )
     parts.append("</source_spans>")

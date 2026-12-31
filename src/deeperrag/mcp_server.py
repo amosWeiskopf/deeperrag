@@ -9,6 +9,7 @@ from typing import Any, TextIO
 
 from deeperrag import __version__
 from deeperrag.config import ALL_MODES, AppConfig
+from deeperrag.diffing import diff_documents
 from deeperrag.engine import AdaptiveRAGEngine
 from deeperrag.models import ScopeFilter
 from deeperrag.store import IndexStore
@@ -126,6 +127,49 @@ TOOLS_SPEC: list[dict[str, Any]] = [
                 "doc_ids": {"type": "array", "items": {"type": "string"}},
             },
             "required": ["task"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "plan_read",
+        "description": "Plan lossless section-aligned chunks covering 100% of a document for whole-document synthesis.",
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string"},
+                "max_tokens_per_chunk": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 3500},
+            },
+            "required": ["doc_id"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "read_chunk",
+        "description": "Read one planned lossless whole-document chunk with verbatim spans, locators, and bboxes.",
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "doc_id": {"type": "string"},
+                "chunk_index": {"type": "integer", "minimum": 0},
+                "max_tokens_per_chunk": {"type": "integer", "minimum": 200, "maximum": 12000, "default": 3500},
+            },
+            "required": ["doc_id", "chunk_index"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "diff_documents",
+        "description": "Run a deterministic clause-level and table-row version diff between two indexed documents.",
+        "annotations": {"readOnlyHint": True},
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "doc_a": {"type": "string"},
+                "doc_b": {"type": "string"},
+            },
+            "required": ["doc_a", "doc_b"],
             "additionalProperties": False,
         },
     },
@@ -304,6 +348,32 @@ class DeeperRAGMCPServer:
             )
             returned_ids = [it.span_id for it in pack.items]
             payload = pack.model_dump(mode="json")
+        elif name == "plan_read":
+            doc_id = str(args.get("doc_id") or "")
+            max_tok = int(args.get("max_tokens_per_chunk") or 3500)
+            plan = self.store.plan_document_read(doc_id, max_tokens_per_chunk=max_tok)
+            returned_ids = [f"{doc_id}#chunk{c['chunk_index']}" for c in plan]
+            payload = {"doc_id": doc_id, "total_chunks": len(plan), "chunks": plan}
+        elif name == "read_chunk":
+            doc_id = str(args.get("doc_id") or "")
+            chunk_idx = int(args.get("chunk_index", 0))
+            max_tok = int(args.get("max_tokens_per_chunk") or 3500)
+            chunk = self.store.read_document_chunk(doc_id, chunk_idx, max_tokens_per_chunk=max_tok)
+            if chunk is None:
+                return {
+                    "isError": True,
+                    "content": [{"type": "text", "text": f"Chunk {chunk_idx} not found for {doc_id}"}],
+                }
+            returned_ids = list(chunk["span_ids"])
+            payload = chunk
+        elif name == "diff_documents":
+            doc_a = str(args.get("doc_a") or "")
+            doc_b = str(args.get("doc_b") or "")
+            try:
+                payload = diff_documents(self.store, doc_a, doc_b)
+            except KeyError as exc:
+                return {"isError": True, "content": [{"type": "text", "text": str(exc)}]}
+            returned_ids = [payload["doc_a"]["doc_id"], payload["doc_b"]["doc_id"]]
         else:
             return {"isError": True, "content": [{"type": "text", "text": f"Unknown tool: {name}"}]}
 
