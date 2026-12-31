@@ -176,7 +176,7 @@ def build_tree_and_spans(
     tc: TokenCounter,
     cfg: ChunkingConfig,
 ) -> tuple[list[TreeNode], list[SpanRecord], list[LinkRecord]]:
-    """Builds Document -> Section -> Subsection -> Table/Leaf tree with verbatim spans."""
+    """Builds Document / Section / Subsection / Table / Leaf tree with verbatim spans."""
     nodes: list[TreeNode] = []
     spans: list[SpanRecord] = []
     links: list[LinkRecord] = []
@@ -267,6 +267,17 @@ def build_tree_and_spans(
             sl = grp[0].start_line
             el = grp[-1].end_line
             printed = grp[0].printed_page
+            grp_bboxes = [b.bbox for b in grp if b.bbox]
+            span_bbox = (
+                [
+                    round(min(b[0] for b in grp_bboxes), 2),
+                    round(min(b[1] for b in grp_bboxes), 2),
+                    round(max(b[2] for b in grp_bboxes), 2),
+                    round(max(b[3] for b in grp_bboxes), 2),
+                ]
+                if grp_bboxes and sp == ep
+                else (grp_bboxes[0] if grp_bboxes else None)
+            )
             flags: list[ExtractionFlag] = list(
                 dict.fromkeys(f for b in grp for f in b.extraction_flags)
             ) or ["ok"]
@@ -325,6 +336,7 @@ def build_tree_and_spans(
                         end_page=ep,
                         start_line=sl,
                         end_line=el,
+                        bbox=span_bbox,
                         token_count=tok_cnt,
                         is_table=False,
                     )
@@ -422,7 +434,8 @@ def build_tree_and_spans(
                 )
             )
 
-            # Split table rows into row groups, repeating caption, units, column headers, and footnotes
+            # Row-level indexing for >= row_level_min_rows tables (pinpoint 40-token row spans),
+            # else compact token-bounded row groups; always repeating caption, units, headers, footnotes.
             headers = blk.table_headers
             all_rows = blk.table_rows
             prefix_lines = []
@@ -434,17 +447,21 @@ def build_tree_and_spans(
             footnote_str = "\n".join(blk.table_footnotes)
 
             row_groups: list[list[list[str]]] = []
-            curr_rows: list[list[str]] = []
-            for row in all_rows:
-                candidate = _table_rows_to_markdown(headers, curr_rows + [row])
-                full_cand = "\n".join(p for p in [prefix_str, candidate, footnote_str] if p)
-                if curr_rows and tc.count(full_cand) > cfg.target_max_tokens:
+            is_row_level = cfg.row_level_tables and len(all_rows) >= cfg.row_level_min_rows
+            if is_row_level:
+                row_groups = [[row] for row in all_rows]
+            else:
+                curr_rows: list[list[str]] = []
+                for row in all_rows:
+                    candidate = _table_rows_to_markdown(headers, curr_rows + [row])
+                    full_cand = "\n".join(p for p in [prefix_str, candidate, footnote_str] if p)
+                    if curr_rows and tc.count(full_cand) > cfg.target_max_tokens:
+                        row_groups.append(curr_rows)
+                        curr_rows = [row]
+                    else:
+                        curr_rows.append(row)
+                if curr_rows or not row_groups:
                     row_groups.append(curr_rows)
-                    curr_rows = [row]
-                else:
-                    curr_rows.append(row)
-            if curr_rows or not row_groups:
-                row_groups.append(curr_rows)
 
             prev_row_node_id: str | None = None
             for rg_idx, rgroup in enumerate(row_groups):
@@ -454,8 +471,9 @@ def build_tree_and_spans(
                 rg_node_id = _stable_id("n", doc_id, table_id, str(rg_idx))
                 rg_span_id = _stable_id("s", doc_id, rg_node_id)
                 tok_cnt = tc.count(verbatim)
+                row_label_hint = f" > {rgroup[0][0]}" if (is_row_level and rgroup and rgroup[0]) else ""
                 search_txt = _compose_leaf_search_text(
-                    parsed, t_path, section_leads.get(pid, ""), verbatim
+                    parsed, f"{t_path}{row_label_hint}", section_leads.get(pid, ""), verbatim
                 )
                 table_meta: dict[str, Any] = {
                     "caption": blk.table_caption,
@@ -463,6 +481,7 @@ def build_tree_and_spans(
                     "headers": headers,
                     "rows": rgroup,
                     "footnotes": blk.table_footnotes,
+                    "is_row_span": is_row_level,
                     "row_group_index": rg_idx,
                     "row_group_count": len(row_groups),
                 }
@@ -472,7 +491,7 @@ def build_tree_and_spans(
                         doc_id=doc_id,
                         revision=revision,
                         node_type="leaf",
-                        title=t_title,
+                        title=f"{t_title}{row_label_hint}",
                         heading_path=t_path,
                         parent_id=table_node_id,
                         order_index=leaf_order,
@@ -485,7 +504,7 @@ def build_tree_and_spans(
                         printed_page=blk.printed_page,
                         summary=tc.truncate(verbatim, 70),
                         search_text=search_txt,
-                        entity_tags=_extract_entity_tags(verbatim, t_title, t_path),
+                        entity_tags=_extract_entity_tags(verbatim, f"{t_title}{row_label_hint}", t_path),
                         token_count=tok_cnt,
                         extraction_flags=list(blk.extraction_flags),
                     )
@@ -502,6 +521,7 @@ def build_tree_and_spans(
                         end_page=blk.end_page,
                         start_line=blk.start_line,
                         end_line=blk.end_line,
+                        bbox=blk.bbox,
                         token_count=tok_cnt,
                         is_table=True,
                         table_id=table_id,

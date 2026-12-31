@@ -14,6 +14,8 @@ overlap_tokens = 40
 parent_lead_max_tokens = 40
 header_footer_page_ratio = 0.60
 llm_summaries_enabled = false
+row_level_tables = true
+row_level_min_rows = 4
 
 [embeddings]
 provider = "fastembed"
@@ -42,6 +44,12 @@ fts_weight_body = 1.0
 elastic_fast_pack = true
 elastic_min_spans = 2
 elastic_corroboration_spans = 1
+route_mode = "auto"
+route_docs = 3
+route_sure = 0.75
+route_boost_weight = 0.35
+card_name_bonus = 2.0
+card_year_bonus = 1.0
 
 [routing]
 enable_secondary_heuristics = true
@@ -59,6 +67,8 @@ neighbor_radius = 1
 planner_enabled = true
 planner_max_candidates = 8
 planner_max_selections = 3
+clue_chaining_enabled = true
+max_bridging_clues = 3
 
 [budget]
 fast_context_tokens = 3000

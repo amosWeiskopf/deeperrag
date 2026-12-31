@@ -43,6 +43,8 @@ class ChunkingConfig(BaseModel):
     parent_lead_max_tokens: int = 40
     header_footer_page_ratio: float = 0.60
     llm_summaries_enabled: bool = False
+    row_level_tables: bool = True
+    row_level_min_rows: int = 4
 
 
 class EmbeddingsConfig(BaseModel):
@@ -74,6 +76,12 @@ class RetrievalConfig(BaseModel):
     elastic_fast_pack: bool = True
     elastic_min_spans: int = 2
     elastic_corroboration_spans: int = 1
+    route_mode: Literal["auto", "boost", "filter", "off"] = "auto"
+    route_docs: int = 3
+    route_sure: float = 0.75
+    route_boost_weight: float = 0.35
+    card_name_bonus: float = 2.0
+    card_year_bonus: float = 1.0
 
 
 class RoutingConfig(BaseModel):
@@ -93,6 +101,8 @@ class TraversalConfig(BaseModel):
     planner_enabled: bool = True
     planner_max_candidates: int = 8
     planner_max_selections: int = 3
+    clue_chaining_enabled: bool = True
+    max_bridging_clues: int = 3
 
 
 class BudgetConfig(BaseModel):

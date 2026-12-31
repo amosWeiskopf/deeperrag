@@ -6,14 +6,18 @@ import json
 import re
 import sqlite3
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Protocol, Sequence
 
 import numpy as np
 
+from deeperrag.cards import RoutedDocument, rank_document_cards
 from deeperrag.config import AppConfig, resolve_sqlite_journal_mode
 from deeperrag.models import (
+    AuditEntry,
     DefinitionRecord,
+    DocumentCard,
     DocumentRecord,
     EvidenceSpan,
     LinkRecord,
@@ -23,7 +27,7 @@ from deeperrag.models import (
     TreeNode,
 )
 
-SCHEMA_VERSION = "1"
+SCHEMA_VERSION = "2"
 _FTS_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 _FTS_OPERATORS = {"and", "or", "not", "near"}
 
@@ -230,6 +234,7 @@ class IndexStore:
                     end_page INTEGER,
                     start_line INTEGER,
                     end_line INTEGER,
+                    bbox_json TEXT,
                     token_count INTEGER NOT NULL,
                     is_table INTEGER NOT NULL,
                     table_id TEXT,
@@ -287,10 +292,46 @@ class IndexStore:
                     body,
                     tokenize='porter unicode61'
                 );
+
+                CREATE TABLE IF NOT EXISTS document_cards (
+                    card_rowid INTEGER PRIMARY KEY AUTOINCREMENT,
+                    doc_id TEXT NOT NULL UNIQUE REFERENCES documents(doc_id) ON DELETE CASCADE,
+                    title TEXT NOT NULL,
+                    filename_words TEXT NOT NULL,
+                    top_headings TEXT NOT NULL,
+                    cover_text TEXT NOT NULL,
+                    covered_years_json TEXT NOT NULL,
+                    card_text TEXT NOT NULL
+                );
+
+                CREATE VIRTUAL TABLE IF NOT EXISTS cards_fts USING fts5(
+                    title,
+                    filename_words,
+                    top_headings,
+                    cover_text,
+                    tokenize='porter unicode61'
+                );
+
+                CREATE TABLE IF NOT EXISTS audit_log (
+                    audit_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    timestamp_utc TEXT NOT NULL,
+                    client TEXT NOT NULL,
+                    tool TEXT NOT NULL,
+                    params_json TEXT NOT NULL,
+                    returned_ids_json TEXT NOT NULL,
+                    latency_ms REAL NOT NULL
+                );
                 """
             )
+            # Idempotent schema v1 to v2 migration for existing SQLite indexes
+            span_cols = {
+                str(r["name"])
+                for r in self._conn.execute("PRAGMA table_info(spans)").fetchall()
+            }
+            if "bbox_json" not in span_cols:
+                self._conn.execute("ALTER TABLE spans ADD COLUMN bbox_json TEXT")
             self._conn.execute(
-                "INSERT OR IGNORE INTO meta(key, value) VALUES ('schema_version', ?)",
+                "INSERT OR REPLACE INTO meta(key, value) VALUES ('schema_version', ?)",
                 (SCHEMA_VERSION,),
             )
             self._conn.execute(
@@ -299,6 +340,8 @@ class IndexStore:
 
     def reset(self) -> None:
         with self._conn:
+            self._conn.execute("DELETE FROM cards_fts")
+            self._conn.execute("DELETE FROM document_cards")
             self._conn.execute("DELETE FROM nodes_fts")
             self._conn.execute("DELETE FROM vectors")
             self._conn.execute("DELETE FROM definitions")
@@ -418,6 +461,14 @@ class IndexStore:
         ]
         for rid in rowids:
             self._conn.execute("DELETE FROM nodes_fts WHERE rowid = ?", (rid,))
+        card_rowids = [
+            int(r[0])
+            for r in self._conn.execute(
+                "SELECT card_rowid FROM document_cards WHERE doc_id = ?", (doc_id,)
+            ).fetchall()
+        ]
+        for crid in card_rowids:
+            self._conn.execute("DELETE FROM cards_fts WHERE rowid = ?", (crid,))
         self._conn.execute("DELETE FROM documents WHERE doc_id = ?", (doc_id,))
 
     def upsert_document_atomic(
@@ -431,6 +482,7 @@ class IndexStore:
         embedding_model: str,
         embedding_dim: int,
         tokenizer_id: str,
+        card: DocumentCard | None = None,
     ) -> str:
         """Atomically insert or replace a document, returning 'added', 'updated', or 'unchanged'."""
         self.ensure_compatibility(embedding_model, embedding_dim, tokenizer_id, write_if_empty=True)
@@ -528,9 +580,9 @@ class IndexStore:
                     """
                     INSERT INTO spans(
                         span_id, node_id, doc_id, revision, original_text, locator,
-                        start_page, end_page, start_line, end_line, token_count,
+                        start_page, end_page, start_line, end_line, bbox_json, token_count,
                         is_table, table_id, table_meta_json
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         span.span_id,
@@ -543,6 +595,7 @@ class IndexStore:
                         span.end_page,
                         span.start_line,
                         span.end_line,
+                        json.dumps(span.bbox) if span.bbox is not None else None,
                         span.token_count,
                         1 if span.is_table else 0,
                         span.table_id,
@@ -588,6 +641,38 @@ class IndexStore:
                         defn.node_id,
                         defn.span_id,
                         defn.definition_text,
+                    ),
+                )
+
+            if card is not None:
+                cur_card = self._conn.execute(
+                    """
+                    INSERT INTO document_cards(
+                        doc_id, title, filename_words, top_headings, cover_text,
+                        covered_years_json, card_text
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        doc_to_write.doc_id,
+                        card.title,
+                        card.filename_words,
+                        card.top_headings,
+                        card.cover_text,
+                        json.dumps(card.covered_years),
+                        card.card_text,
+                    ),
+                )
+                self._conn.execute(
+                    """
+                    INSERT INTO cards_fts(rowid, title, filename_words, top_headings, cover_text)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (
+                        cur_card.lastrowid,
+                        card.title,
+                        card.filename_words,
+                        card.top_headings,
+                        card.cover_text,
                     ),
                 )
 
@@ -795,6 +880,7 @@ class IndexStore:
             end_page=row["end_page"],
             start_line=row["start_line"],
             end_line=row["end_line"],
+            bbox=json.loads(row["bbox_json"]) if row["bbox_json"] else None,
             original_text=str(row["original_text"]),
             token_count=int(row["token_count"]),
             is_table=bool(row["is_table"]),
@@ -1103,6 +1189,199 @@ class IndexStore:
                 else:
                     queue.append(child.node_id)
         return leaves
+
+    def list_document_cards(self, scope: ScopeFilter | None = None) -> list[DocumentCard]:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return []
+        if allowed is None:
+            rows = self._conn.execute("SELECT * FROM document_cards ORDER BY doc_id ASC").fetchall()
+        else:
+            ap = ",".join("?" for _ in allowed)
+            rows = self._conn.execute(
+                f"SELECT * FROM document_cards WHERE doc_id IN ({ap}) ORDER BY doc_id ASC",
+                sorted(allowed),
+            ).fetchall()
+        return [
+            DocumentCard(
+                doc_id=str(r["doc_id"]),
+                title=str(r["title"]),
+                filename_words=str(r["filename_words"]),
+                top_headings=str(r["top_headings"]),
+                cover_text=str(r["cover_text"]),
+                covered_years=json.loads(r["covered_years_json"]),
+                card_text=str(r["card_text"]),
+            )
+            for r in rows
+        ]
+
+    def search_document_cards_bm25(
+        self,
+        query: str,
+        scope: ScopeFilter | None = None,
+        top_k: int = 20,
+    ) -> dict[str, float]:
+        fts_query = sanitize_fts_query(query)
+        if not fts_query or top_k <= 0:
+            return {}
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and len(allowed) == 0:
+            return {}
+        where_parts = ["cards_fts MATCH ?"]
+        params: list[Any] = [6.0, 5.0, 3.0, 1.0, fts_query]
+        if allowed is not None:
+            ap = ",".join("?" for _ in allowed)
+            where_parts.append(f"c.doc_id IN ({ap})")
+            params.extend(sorted(allowed))
+        params.append(top_k)
+        rows = self._conn.execute(
+            f"""
+            SELECT c.doc_id, bm25(cards_fts, ?, ?, ?, ?) AS raw_bm25
+            FROM cards_fts
+            JOIN document_cards c ON c.card_rowid = cards_fts.rowid
+            WHERE {' AND '.join(where_parts)}
+            ORDER BY raw_bm25 ASC, c.doc_id ASC
+            LIMIT ?
+            """,
+            params,
+        ).fetchall()
+        return {str(r["doc_id"]): float(-r["raw_bm25"]) for r in rows}
+
+    def find_documents(
+        self,
+        query: str,
+        scope: ScopeFilter | None = None,
+        k: int = 5,
+    ) -> list[RoutedDocument]:
+        cards = self.list_document_cards(scope)
+        if not cards:
+            return []
+        bm25_scores = self.search_document_cards_bm25(query, scope, top_k=max(k * 4, 20))
+        r = self.config.retrieval
+        ranked = rank_document_cards(
+            query=query,
+            cards=cards,
+            bm25_scores=bm25_scores,
+            name_bonus=r.card_name_bonus,
+            year_bonus=r.card_year_bonus,
+        )
+        return ranked[:k]
+
+    def get_outline(self, doc_id: str, scope: ScopeFilter | None = None) -> list[dict[str, Any]]:
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and doc_id not in allowed:
+            return []
+        rows = self._conn.execute(
+            """
+            SELECT node_id, node_type, title, heading_path, parent_id, order_index,
+                   start_locator, end_locator, token_count
+            FROM nodes
+            WHERE doc_id = ? AND node_type != 'leaf'
+            ORDER BY order_index ASC, node_id ASC
+            """,
+            (doc_id,),
+        ).fetchall()
+        return [
+            {
+                "node_id": str(r["node_id"]),
+                "node_type": str(r["node_type"]),
+                "title": str(r["title"]),
+                "heading_path": str(r["heading_path"]),
+                "parent_id": r["parent_id"],
+                "locator": (
+                    str(r["start_locator"])
+                    if r["start_locator"] == r["end_locator"]
+                    else f"{r['start_locator']} to {r['end_locator']}"
+                ),
+                "token_count": int(r["token_count"]),
+            }
+            for r in rows
+        ]
+
+    def get_full_table(self, table_id: str, scope: ScopeFilter | None = None) -> dict[str, Any] | None:
+        siblings = self.get_table_sibling_spans(table_id, scope)
+        if not siblings:
+            return None
+        first = siblings[0]
+        meta = first.table_meta or {}
+        headers = [str(h) for h in meta.get("headers", [])]
+        caption = str(meta.get("caption", ""))
+        units = str(meta.get("units", ""))
+        footnotes = list(dict.fromkeys(str(fn) for sp in siblings for fn in (sp.table_meta or {}).get("footnotes", [])))
+        all_rows: list[list[str]] = []
+        for sp in siblings:
+            for row in (sp.table_meta or {}).get("rows", []):
+                all_rows.append([str(c) for c in row])
+        clean_h = [c.replace("|", "\\|").strip() for c in headers]
+        md_lines = []
+        if caption:
+            md_lines.append(caption)
+        if units and units not in caption:
+            md_lines.append(f"Units: {units}")
+        if clean_h:
+            md_lines.append("| " + " | ".join(clean_h) + " |")
+            md_lines.append("| " + " | ".join("---" for _ in clean_h) + " |")
+            for row in all_rows:
+                padded = list(row[: len(clean_h)]) + [""] * max(0, len(clean_h) - len(row))
+                md_lines.append("| " + " | ".join(c.replace("|", "\\|").strip() for c in padded) + " |")
+        md_lines.extend(footnotes)
+        return {
+            "table_id": table_id,
+            "doc_id": first.doc_id,
+            "doc_title": first.doc_title,
+            "revision": first.revision,
+            "locator": first.locator,
+            "bbox": first.bbox,
+            "caption": caption,
+            "units": units,
+            "headers": headers,
+            "rows": all_rows,
+            "footnotes": footnotes,
+            "span_ids": [sp.span_id for sp in siblings],
+            "markdown": "\n".join(md_lines),
+        }
+
+    def log_audit(
+        self,
+        client: str,
+        tool: str,
+        params: dict[str, Any],
+        returned_ids: Sequence[str],
+        latency_ms: float,
+    ) -> None:
+        ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        with self._conn:
+            self._conn.execute(
+                """
+                INSERT INTO audit_log(timestamp_utc, client, tool, params_json, returned_ids_json, latency_ms)
+                VALUES (?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    ts,
+                    client,
+                    tool,
+                    json.dumps(params, sort_keys=True),
+                    json.dumps(list(returned_ids)),
+                    round(float(latency_ms), 2),
+                ),
+            )
+
+    def read_audit_log(self, limit: int = 50) -> list[AuditEntry]:
+        rows = self._conn.execute(
+            "SELECT * FROM audit_log ORDER BY audit_id DESC LIMIT ?", (max(1, limit),)
+        ).fetchall()
+        return [
+            AuditEntry(
+                audit_id=int(r["audit_id"]),
+                timestamp_utc=str(r["timestamp_utc"]),
+                client=str(r["client"]),
+                tool=str(r["tool"]),
+                params=json.loads(r["params_json"]),
+                returned_ids=json.loads(r["returned_ids_json"]),
+                latency_ms=float(r["latency_ms"]),
+            )
+            for r in rows
+        ]
 
     def status_summary(self) -> dict[str, Any]:
         meta = self.get_meta()

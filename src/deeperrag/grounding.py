@@ -317,14 +317,30 @@ def run_pre_generation_calcs(
         if col_old is None or col_new is None:
             continue
 
-        # Find best matching row by row label overlap with query entities/attributes
+        # Find best matching row by row label overlap with query entities/attributes/question
+        q_low = requirements.question.lower()
+        q_word_set = {
+            w
+            for qt in query_terms
+            for w in re.findall(r"[a-z0-9]+", qt)
+            if len(w) > 1
+        }
         best_row = None
         best_score = 0
         for row in rows:
             if len(row) <= max(col_old, col_new):
                 continue
-            row_label = str(row[0]).lower()
-            score = sum(1 for qt in query_terms if qt in row_label)
+            row_label = str(row[0]).strip().lower()
+            if not row_label:
+                continue
+            row_words = [w for w in re.findall(r"[a-z0-9]+", row_label) if len(w) > 1]
+            score = sum(2 for qt in query_terms if qt in row_label)
+            if len(row_label) >= 3 and row_label in q_low:
+                score += max(2, len(row_words) * 2)
+            elif row_words:
+                overlap = sum(1 for w in row_words if w in q_word_set)
+                if overlap >= max(1, (len(row_words) + 1) // 2):
+                    score += overlap
             if score > best_score:
                 best_score = score
                 best_row = row
@@ -726,6 +742,7 @@ def parse_and_validate_answer(
                         doc_title=sp.doc_title,
                         revision=sp.revision,
                         locator=sp.locator,
+                        bbox=sp.bbox,
                         quote=sp.original_text[c_start:c_end],
                         char_start=c_start,
                         char_end=c_end,

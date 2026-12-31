@@ -11,6 +11,7 @@ from typing import Any
 
 import pymupdf as fitz  # type: ignore[import-untyped]
 
+from deeperrag.ingest.pdf_tables import detect_borderless_tables
 from deeperrag.models import ExtractionFlag
 
 _CID_GARBLE_RE = re.compile(r"\(cid:\d+\)|\ufffd")
@@ -50,6 +51,7 @@ class ParsedBlock:
     start_line: int | None = None
     end_line: int | None = None
     printed_page: str | None = None
+    bbox: list[float] | None = None
     heading_level: int = 0
     table_caption: str = ""
     table_units: str = ""
@@ -146,7 +148,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                 flags.append("garbled_encoding")
                 flagged_pages.setdefault("garbled_encoding", []).append(phys_page)
 
-            # Extract tables with PyMuPDF only on pages containing ruled/grid vector drawings
+            # Extract ruled tables with PyMuPDF, then borderless whitespace-aligned tables
             table_rects: list[fitz.Rect] = []
             page_tables: list[dict[str, Any]] = []
             try:
@@ -174,7 +176,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                     table_rects.append(rect)
                     page_tables.append(
                         {
-                            "bbox": tuple(tbl.bbox),
+                            "bbox": [round(float(v), 2) for v in tbl.bbox],
                             "y0": float(rect.y0),
                             "y1": float(rect.y1),
                             "headers": cleaned_rows[0],
@@ -184,6 +186,27 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                     )
             except Exception:
                 pass
+
+            if "image_only" not in flags:
+                try:
+                    for btbl in detect_borderless_tables(page, phys_page, table_rects):
+                        rect = fitz.Rect(btbl.bbox)
+                        table_rects.append(rect)
+                        if btbl.unreliable and "unreliable_table" not in flags:
+                            flags.append("unreliable_table")
+                            flagged_pages.setdefault("unreliable_table", []).append(phys_page)
+                        page_tables.append(
+                            {
+                                "bbox": [round(float(v), 2) for v in btbl.bbox],
+                                "y0": float(rect.y0),
+                                "y1": float(rect.y1),
+                                "headers": btbl.headers,
+                                "rows": btbl.rows,
+                                "unreliable": btbl.unreliable,
+                            }
+                        )
+                except Exception:
+                    pass
 
             if not flags:
                 flags = ["ok"]
@@ -213,6 +236,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                     page_lines.append(
                         {
                             "text": text,
+                            "bbox": [round(float(v), 2) for v in bbox],
                             "y0": float(bbox[1]),
                             "y1": float(bbox[3]),
                             "font_size": max_size,
@@ -282,19 +306,29 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
 
             toc_entries = {t.lower(): lvl for lvl, t in toc_by_page.get(phys_page, [])}
             pending_para_lines: list[str] = []
+            pending_para_bboxes: list[list[float]] = []
             pending_para_page = phys_page
 
             def flush_paragraph() -> None:
-                nonlocal pending_para_lines
+                nonlocal pending_para_lines, pending_para_bboxes
                 if not pending_para_lines:
                     return
                 para_text = " ".join(pending_para_lines).strip()
-                # Soft-hyphen repair at line joins
                 para_text = re.sub(r"([A-Za-z])-\s+([a-z])", r"\1\2", para_text)
+                merged_bbox = (
+                    [
+                        round(min(b[0] for b in pending_para_bboxes), 2),
+                        round(min(b[1] for b in pending_para_bboxes), 2),
+                        round(max(b[2] for b in pending_para_bboxes), 2),
+                        round(max(b[3] for b in pending_para_bboxes), 2),
+                    ]
+                    if pending_para_bboxes
+                    else None
+                )
                 pending_para_lines = []
+                pending_para_bboxes = []
                 if not para_text:
                     return
-                # Stitch onto previous paragraph if it crossed a page break without terminal punctuation
                 if (
                     blocks
                     and blocks[-1].kind == "paragraph"
@@ -312,6 +346,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                         start_page=pending_para_page,
                         end_page=phys_page,
                         printed_page=printed,
+                        bbox=merged_bbox,
                         extraction_flags=list(p_flags),
                     )
                 )
@@ -353,6 +388,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                             start_page=phys_page,
                             end_page=phys_page,
                             printed_page=printed,
+                            bbox=item["bbox"],
                             table_caption=caption,
                             table_units=units,
                             table_headers=item["headers"],
@@ -408,6 +444,7 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                             start_page=phys_page,
                             end_page=phys_page,
                             printed_page=printed,
+                            bbox=item["bbox"],
                             heading_level=heading_level,
                             extraction_flags=list(p_flags),
                         )
@@ -416,6 +453,8 @@ def parse_pdf(path: Path, header_footer_page_ratio: float = 0.60) -> ParsedDocum
                     if not pending_para_lines:
                         pending_para_page = phys_page
                     pending_para_lines.append(text)
+                    if item.get("bbox"):
+                        pending_para_bboxes.append(item["bbox"])
 
             flush_paragraph()
 

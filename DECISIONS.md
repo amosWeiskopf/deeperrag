@@ -60,3 +60,31 @@ Prompt messages keep static system instructions and JSON schema rules byte-ident
 Arithmetic executes deterministically via Python `Decimal` with explicit unit-family conversion (`pct_change` kept distinct from `percentage_points`, zero `eval()`). Citation validation enforces exact packed-context `span_id` membership, whitespace/soft-hyphen-normalized verbatim quote offsets `(char_start, char_end)`, temporal/version alignment, and claim-to-quote numeric/polarity support.
 
 `OfflineTestChatModel` exists solely for deterministic unit tests and offline demos; `rag eval` explicitly flags offline runs as `unmeasured_offline` for live QA accuracy and API spend, quarantining token-based pricing projections as clearly labeled estimates.
+
+## 9. Document Cards with Rare-Name and Year Routing (Schema v2)
+
+In multi-document corpora containing look-alike annual reports across companies and years, dense embeddings conflate identical financial section prose. Ingest now writes a compact `document_cards` row (title, split filename words, top 40 headings, first 3,000 characters of cover text, and extracted covered years) indexed into `cards_fts`.
+
+At query time (`cards.py`), `rank_document_cards` scores candidate documents by normalized BM25 plus IDF-weighted rare capitalized names plus fiscal-year match. Under `route_mode = "auto"`, retrieval hard-pins to one document only when both a rare entity name and a year match uniquely (`runner_up < 0.75 * top1`), preventing single-document pinning from blinding cross-document queries when no year disambiguator is present. All other multi-document queries receive a soft RRF boost (`1 + 0.35 * norm_card_score`) on the top 3 cards, with automatic unpinned fallback if a pinned scope yields zero hits.
+
+## 10. Borderless Whitespace-Aligned PDF Tables, Row-Level Indexing, and Bounding Boxes
+
+Financial statements and SEC 10-K filings frequently omit drawn cell borders, making ruled table detectors blind. `ingest/pdf_tables.py` groups non-overlapping PyMuPDF word boxes into reading-order lines, splits cells on horizontal gaps exceeding `1.45 em` (gluing detached currency symbols and percent signs), classifies year headers (`Y`), numeric data rows (`T`), text headers (`H`), and labels (`L`), and clusters value columns by horizontal interval overlap so right-aligned, left-aligned, and centered columns align cleanly.
+
+Tables with 4 or more rows (`row_level_tables = true`) emit compact self-contained 1-row Markdown leaf spans repeating caption, units, column headers, and footnotes under a shared `table` parent node linked by `table_continuation` edges, while `store.get_full_table(table_id)` reconstructs the full table on demand. Every PDF span and `VerifiedCitation` carries physical `[x0, y0, x1, y1]` bounding boxes (`spans.bbox_json`), with automatic in-place schema v1 to v2 migration inside `IndexStore._init_schema`.
+
+## 11. Entity-Anchored Cross-Document Clue Chaining
+
+Explicit `"see Appendix B"` syntax covers intra-document references, whereas real engineering and enterprise corpora link facts across separate files through structured ticket IDs (`INC-7741`, `CHG-4410`, `AUD-319`), component names (`Valve Controller v4`), clusters (`Estuary Sync`), and owners (`Priya Nair`). `clues.py` extracts structured codes and named entities from entity-anchored sentences inside Hop-1 and Hop-2 spans.
+
+`routing.py` evaluates missing query attributes strictly against the entity-anchored causal chain (weighted by entity specificity so ubiquitous short acronyms cannot dilute a specific proper noun) rather than all initial hits, ensuring unrelated distractor records cannot mask missing Hop-2 or Hop-3 attributes. When a bridging clue resolves via un-diluted FTS5 lookup to a cross-document span carrying a missing attribute, `check_evidence` emits `bridging_clue_unretrieved`, enabling 2-hop and 3-hop traversal across separate documents with zero LLM planner calls.
+
+## 12. Zero-LLM Context Compiler, Stdlib Stdio MCP Server, and Append-Only Audit Log
+
+External AI agents often bring their own frontier reasoning model and only need verified, cited, token-budgeted source passages. `engine.compile_context` (`rag context`) runs the full routing, gap detection, tree/graph traversal, clue chaining, and slot-first packing pipeline without calling an answer LLM.
+
+`mcp_server.py` (`rag serve-mcp`) implements a zero-dependency JSON-RPC 2.0 stdio MCP server exposing 9 read-only tools (`list_documents`, `find_documents`, `outline`, `search`, `follow_references`, `lookup_definitions`, `get_table`, `cite`, `context_pack`). Every MCP tool invocation and `compile_context` call writes a timestamped entry to the append-only SQLite `audit_log` table inspectable via `rag audit`.
+
+## 13. Offline Replay Cassettes and Paired Bootstrap Confidence Intervals
+
+`providers/cassettes.py` wraps any `ChatModel` with SHA-256 request-keyed JSONL recording (`--record-cassettes`) and strict offline replay (`--replay-cassettes`, failing fast on cassette misses), allowing live-LLM benchmarks to be re-graded or re-analyzed at zero marginal dollar cost. `eval/runner.py` computes 5,000-resample paired bootstrap 95% confidence intervals (fixed seed `42`) comparing `adaptive` against `dense`, `hybrid`, `hybrid_matched`, and `deep` across complete coverage, evidence recall, packed tokens, and live supported accuracy.

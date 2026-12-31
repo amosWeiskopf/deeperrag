@@ -17,7 +17,7 @@ import numpy as np
 from deeperrag.config import ALL_MODES, AppConfig, QueryMode
 from deeperrag.engine import AdaptiveRAGEngine
 from deeperrag.models import QueryResponse
-from deeperrag.providers import build_chat_model, build_embedder, build_reranker
+from deeperrag.providers import CassetteChatModel, build_chat_model, build_embedder, build_reranker
 from deeperrag.store import IndexStore
 from deeperrag.tokens import BpeTokenCounter
 
@@ -218,6 +218,38 @@ def _simulate_cost_from_tokens(
     return usd
 
 
+def paired_bootstrap_ci(
+    values_a: Sequence[float],
+    values_b: Sequence[float],
+    n_resamples: int = 5000,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Computes paired mean difference (A - B) with 95% bootstrap confidence interval and win/loss counts."""
+    a = np.asarray(values_a, dtype=np.float64)
+    b = np.asarray(values_b, dtype=np.float64)
+    n = len(a)
+    if n == 0 or len(b) != n:
+        return {"n": 0, "diff": 0.0, "ci_95_low": 0.0, "ci_95_high": 0.0, "won": 0, "lost": 0, "tied": 0}
+    diffs = a - b
+    obs = float(np.mean(diffs))
+    won = int(np.sum(diffs > 1e-12))
+    lost = int(np.sum(diffs < -1e-12))
+    tied = int(n - won - lost)
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, n, size=(n_resamples, n))
+    boot_means = np.mean(diffs[idx], axis=1)
+    lo, hi = np.percentile(boot_means, [2.5, 97.5])
+    return {
+        "n": n,
+        "diff": round(obs, 4),
+        "ci_95_low": round(float(lo), 4),
+        "ci_95_high": round(float(hi), 4),
+        "won": won,
+        "lost": lost,
+        "tied": tied,
+    }
+
+
 def run_evaluation(
     dataset_path: str | Path,
     store: IndexStore,
@@ -226,8 +258,10 @@ def run_evaluation(
     out_dir: str | Path = "./eval/results",
     max_eval_usd: float | None = None,
     cold_sample_size: int = 6,
+    record_cassettes: str | Path | None = None,
+    replay_cassettes: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Runs identical held-out evaluation across modes with strict offline honesty and failure taxonomy."""
+    """Runs identical held-out evaluation across modes with paired bootstrap CIs and cassette replay."""
     active_modes: list[QueryMode] = list(modes) if modes else list(ALL_MODES)
     ds_path = Path(dataset_path).resolve()
     dataset = load_eval_dataset(ds_path)
@@ -241,11 +275,26 @@ def run_evaluation(
             "Benchmarks must run with a real CPU embedding model, never a test/hash embedder."
         )
     reranker = build_reranker(config)
-    chat_model = build_chat_model(config, token_counter)
+
+    cassette_wrapper: CassetteChatModel | None = None
+    cassette_mode = "none"
+    if replay_cassettes is not None:
+        cassette_wrapper = CassetteChatModel(replay_cassettes, mode="replay")
+        chat_model = cassette_wrapper
+        cassette_mode = "replay"
+    else:
+        base_chat = build_chat_model(config, token_counter)
+        if record_cassettes is not None:
+            cassette_wrapper = CassetteChatModel(record_cassettes, mode="record", upstream=base_chat)
+            chat_model = cassette_wrapper
+            cassette_mode = "record"
+        else:
+            chat_model = base_chat
 
     is_live = chat_model.adapter_type == "live"
     is_local_live = is_live and (
-        config.models.base_url.startswith("http://127.0.0.1")
+        cassette_mode == "replay"
+        or config.models.base_url.startswith("http://127.0.0.1")
         or config.models.base_url.startswith("http://localhost")
     )
     env_cap = float(os.environ.get("RAG_EVAL_MAX_USD", "0.0") or "0.0")
@@ -368,6 +417,9 @@ def run_evaluation(
                 "defined_term",
                 "multi_section_comparison",
                 "calculations",
+                "borderless_table",
+                "multi_doc_routing",
+                "clue_chain_multihop",
             )
         ]
 
@@ -629,6 +681,37 @@ def run_evaluation(
             }
         )
 
+    # Paired bootstrap 95% confidence intervals (5,000 resamples) for adaptive vs key baselines
+    bootstrap_comparisons: dict[str, Any] = {}
+    if "adaptive" in by_mode_records:
+        a_recs = {r["id"]: r for r in by_mode_records["adaptive"]}
+        for baseline in ("dense", "hybrid", "hybrid_matched", "deep"):
+            if baseline not in by_mode_records:
+                continue
+            b_recs = {r["id"]: r for r in by_mode_records[baseline]}
+            ans_ids = [qid for qid, rec in a_recs.items() if not rec["expect_abstain"]]
+            all_ids = list(a_recs.keys())
+            comp: dict[str, Any] = {
+                "complete_coverage": paired_bootstrap_ci(
+                    [1.0 if a_recs[q]["complete_coverage"] else 0.0 for q in ans_ids],
+                    [1.0 if b_recs[q]["complete_coverage"] else 0.0 for q in ans_ids],
+                ),
+                "evidence_recall": paired_bootstrap_ci(
+                    [float(a_recs[q]["evidence_recall"]) for q in ans_ids],
+                    [float(b_recs[q]["evidence_recall"]) for q in ans_ids],
+                ),
+                "packed_tokens": paired_bootstrap_ci(
+                    [float(a_recs[q]["packed_context_tokens"]) for q in all_ids],
+                    [float(b_recs[q]["packed_context_tokens"]) for q in all_ids],
+                ),
+            }
+            if is_live:
+                comp["supported_accuracy"] = paired_bootstrap_ci(
+                    [1.0 if (a_recs[q]["live_grade"] and a_recs[q]["live_grade"]["supported_correct"]) else 0.0 for q in ans_ids],
+                    [1.0 if (b_recs[q]["live_grade"] and b_recs[q]["live_grade"]["supported_correct"]) else 0.0 for q in ans_ids],
+                )
+            bootstrap_comparisons[f"adaptive_vs_{baseline}"] = comp
+
     live_command = (
         f"RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL={config.models.answer_model} "
         f"RAG_EVAL_MAX_USD=2.00 rag eval --dataset {ds_path} --db {store.db_path} "
@@ -644,6 +727,9 @@ def run_evaluation(
             "embedding_model": embedder.model_name,
             "tokenizer_id": token_counter.tokenizer_id,
             "adapter_type": chat_model.adapter_type,
+            "cassette_mode": cassette_mode,
+            "cassette_hits": cassette_wrapper.hits if cassette_wrapper else 0,
+            "cassette_misses": cassette_wrapper.misses if cassette_wrapper else 0,
             "answer_model": config.models.answer_model,
             "planner_model": config.models.planner_model,
             "python_version": platform.python_version(),
@@ -652,6 +738,7 @@ def run_evaluation(
         },
         "modes": mode_summaries,
         "paired_hybrid_vs_adaptive": paired,
+        "bootstrap_95_ci": bootstrap_comparisons,
         "pareto_frontier": pareto_rows,
         "live_eval_command": live_command,
     }
@@ -743,6 +830,24 @@ def _render_markdown_report(
                 f"- Empirical break-even escalation rate `p` for 1.5x hybrid: `{p['break_even_p_for_1_5x_hybrid']}`",
             ]
         )
+
+    if summary.get("bootstrap_95_ci"):
+        lines.extend(
+            [
+                "",
+                "## Paired Bootstrap 95% Confidence Intervals (5,000 resamples)",
+                "",
+                "| Comparison | Metric | Diff (adaptive - baseline) | 95% CI | Won / Lost / Tied |",
+                "|---|---|---:|---|---|",
+            ]
+        )
+        for comp_name, metrics_map in summary["bootstrap_95_ci"].items():
+            for metric_name, stats in metrics_map.items():
+                lines.append(
+                    f"| `{comp_name}` | `{metric_name}` | {stats['diff']:+.4f} | "
+                    f"[{stats['ci_95_low']:+.4f}, {stats['ci_95_high']:+.4f}] | "
+                    f"{stats['won']} / {stats['lost']} / {stats['tied']} |"
+                )
 
     lines.extend(["", "## Generation Accuracy and Cost Accounting", ""])
     if is_live:

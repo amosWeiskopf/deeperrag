@@ -10,6 +10,7 @@ from typing import Any, Sequence
 import numpy as np
 
 from deeperrag.budget import BudgetExceededError, BudgetLedger
+from deeperrag.clues import extract_bridging_clues
 from deeperrag.config import AppConfig
 from deeperrag.models import (
     EvidenceSpan,
@@ -119,6 +120,7 @@ class ExpansionResult:
     stop_reason: str
     visited_node_ids: list[str] = field(default_factory=list)
     actions: list[dict[str, Any]] = field(default_factory=list)
+    bridging_clues: list[str] = field(default_factory=list)
     planner_called: bool = False
     planner_candidate_ids: list[str] = field(default_factory=list)
     planner_selected_ids: list[str] = field(default_factory=list)
@@ -208,6 +210,8 @@ def expand_locally(
     evidence_by_span: dict[str, EvidenceSpan] = {ev.span_id: ev for ev in initial_evidence}
     visited_nodes: set[str] = {ev.node_id for ev in initial_evidence}
     actions: list[dict[str, Any]] = []
+    all_clues: list[str] = []
+    searched_clues: set[str] = set()
     stop_reason = "candidates_exhausted"
     planner_called = False
     planner_candidate_ids: list[str] = []
@@ -219,6 +223,24 @@ def expand_locally(
     def fetch_node_leaves(target_node_id: str, reason_tag: str) -> int:
         """Resolves a target node (section, table, or leaf) into verbatim spans within node-read budget."""
         if target_node_id in visited_nodes:
+            # If a bridging/reference target already sat in initial hits, promote it into the traversal chain
+            if reason_tag in ("bridging_clue_unretrieved", "unresolved_cross_reference", "incoming_amendment_unretrieved", "definition"):
+                promoted = 0
+                for sid, existing in list(evidence_by_span.items()):
+                    if existing.node_id == target_node_id and not existing.source_channel.startswith("traversal:"):
+                        evidence_by_span[sid] = existing.model_copy(
+                            update={"source_channel": f"traversal:{reason_tag}"}
+                        )
+                        promoted += 1
+                if promoted > 0:
+                    actions.append(
+                        {
+                            "action": f"promote:{reason_tag}",
+                            "target_node_id": target_node_id,
+                            "spans_added": promoted,
+                        }
+                    )
+                return promoted
             return 0
         if budget.remaining_node_reads() <= 0:
             return 0
@@ -326,12 +348,52 @@ def expand_locally(
                 )
                 for ch in children[:2]:
                     added_this_round += fetch_node_leaves(ch.node_id, "section_descent")
-            # Direct targeted leaf lookup for the missing operand if still needed
-            leaf_hits = navigator.search_nodes(sub_q, scope, k=3, node_types={"leaf"})
-            for lh in leaf_hits[:2]:
+            # Direct targeted leaf lookup on the exact missing entity/operand alone so ubiquitous
+            # query attributes never dilute its IDF across distractor documents.
+            exact_hits = navigator.search_nodes(mg.missing_item, scope, k=3, node_types={"leaf"})
+            for lh in exact_hits[:2]:
+                added_this_round += fetch_node_leaves(lh.node_id, "operand_lookup")
+            leaf_hits = navigator.search_nodes(sub_q, scope, k=2, node_types={"leaf"})
+            for lh in leaf_hits[:1]:
                 added_this_round += fetch_node_leaves(lh.node_id, "operand_lookup")
 
-        # Priority 3: Deep mode or unresolved uncertainty -> expand internal summaries + immediate neighbors
+        # Priority 2b: Cross-document clue chaining (SAG2-style multi-hop bridging without LLM calls)
+        # Run only when a bridging clue gap or unresolved multi-hop gap exists (skip if Priority 1 already closed gaps).
+        needs_clue_hop = any(
+            g.reason_code == "bridging_clue_unretrieved" or g.gap_type == GapType.MISSING_SLOT
+            for g in current_gaps
+        )
+        if trav_cfg.clue_chaining_enabled and needs_clue_hop and added_this_round == 0 and budget.remaining_node_reads() > 0:
+            hop_spans = sorted(
+                evidence_by_span.values(),
+                key=lambda s: (-(1.0 if s.source_channel.startswith("traversal") else 0.0), -s.rrf_score),
+            )
+            clues = [
+                c
+                for c in extract_bridging_clues(
+                    hop_spans[:4], requirements, max_clues=trav_cfg.max_bridging_clues
+                )
+                if c.lower() not in searched_clues
+            ]
+            for clue in clues:
+                if budget.remaining_node_reads() <= 0:
+                    break
+                searched_clues.add(clue.lower())
+                all_clues.append(clue)
+                # Search on the exact bridging clue across full user scope so generic attributes never dilute IDF
+                clue_hits = navigator.search_nodes(clue, scope, k=4, node_types={"leaf"})
+                fresh = [h for h in clue_hits if h.node_id not in visited_nodes]
+                actions.append(
+                    {
+                        "action": "clue_chain",
+                        "clue": clue,
+                        "hits": [h.node_id for h in fresh[:2]],
+                    }
+                )
+                for fh in fresh[:2]:
+                    added_this_round += fetch_node_leaves(fh.node_id, "clue_chain")
+
+        # Priority 3: Deep mode or unresolved uncertainty expands internal summaries and immediate neighbors
         if (force_deep or any(g.gap_type in (GapType.UNCERTAIN_RANKING, GapType.CONFLICTING_EVIDENCE) for g in current_gaps)) and budget.remaining_node_reads() > 0:
             sec_hits = navigator.search_nodes(
                 question,
@@ -466,6 +528,7 @@ def expand_locally(
         stop_reason=stop_reason,
         visited_node_ids=sorted(visited_nodes),
         actions=actions,
+        bridging_clues=all_clues,
         planner_called=planner_called,
         planner_candidate_ids=planner_candidate_ids,
         planner_selected_ids=planner_selected_ids,

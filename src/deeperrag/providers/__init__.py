@@ -2,6 +2,7 @@
 
 from deeperrag.config import AppConfig
 from deeperrag.providers.base import ChatCompletionResult, ChatMessage, ChatModel, Embedder, Reranker
+from deeperrag.providers.cassettes import CassetteChatModel
 from deeperrag.providers.chat import (
     AnthropicChatModel,
     OfflineTestChatModel,
@@ -50,6 +51,7 @@ def build_chat_model(config: AppConfig, token_counter: TokenCounter) -> ChatMode
 
 __all__ = [
     "AnthropicChatModel",
+    "CassetteChatModel",
     "ChatCompletionResult",
     "ChatMessage",
     "ChatModel",

@@ -14,6 +14,8 @@ from deeperrag.grounding import (
     run_pre_generation_calcs,
 )
 from deeperrag.models import (
+    ContextPack,
+    ContextPackItem,
     DebugTrace,
     EvidenceSpan,
     PathTaken,
@@ -105,12 +107,14 @@ class AdaptiveRAGEngine:
             latency_ms=timings.embed_ms,
         )
 
-        # 3. Initial retrieval (or controlled initial hits in routing unit tests)
+        # 3. Initial retrieval (with document-card routing for hybrid/adaptive/deep)
         t0 = time.monotonic()
+        routed_doc_ids: list[str] = []
+        route_decision = "off"
         if initial_evidence_override is not None:
             initial_evidence = list(initial_evidence_override)
         else:
-            initial_evidence = retrieve_initial_leaves(
+            initial_evidence, routed_doc_ids, route_decision = retrieve_initial_leaves(
                 question=question,
                 query_vec=query_vec,
                 mode=active_mode,
@@ -119,9 +123,12 @@ class AdaptiveRAGEngine:
                 config=self.config,
                 reranker=self.reranker,
                 ledger=ledger,
-            )
+                return_routing_meta=True,
+            )  # type: ignore[misc]
         timings.initial_retrieve_ms = round((time.monotonic() - t0) * 1000.0, 2)
         if debug is not None:
+            debug.routed_doc_ids = routed_doc_ids
+            debug.route_decision = route_decision
             debug.initial_span_ids = [ev.span_id for ev in initial_evidence]
 
         # Inspect top initial window matching mode's fast-path view for evidence check
@@ -195,6 +202,7 @@ class AdaptiveRAGEngine:
             stop_reason = expansion.stop_reason
             if debug is not None:
                 debug.traversal_actions = expansion.actions
+                debug.bridging_clues = expansion.bridging_clues
                 debug.visited_node_ids = expansion.visited_node_ids
                 debug.planner_called = expansion.planner_called
                 debug.planner_candidate_ids = expansion.planner_candidate_ids
@@ -431,6 +439,210 @@ class AdaptiveRAGEngine:
             extraction_warnings=extraction_warnings,
             validation_warnings=val_warnings,
             usage=ledger.to_usage_summary(),
+            timings=timings,
+            debug_trace=debug,
+        )
+
+    def compile_context(
+        self,
+        task: str,
+        budget_tokens: int = 3000,
+        mode: QueryMode | None = None,
+        scope: ScopeFilter | None = None,
+        trace: bool = False,
+        client: str = "cli",
+    ) -> ContextPack:
+        """Context Compiler: returns one cited, deduplicated, token-budgeted context pack with zero answer LLM calls."""
+        t_total = time.monotonic()
+        active_mode: QueryMode = mode or self.config.retrieval.default_mode
+        timings = StageTimings()
+        ledger = BudgetLedger(
+            config=self.config,
+            tokenizer_id=self.token_counter.tokenizer_id,
+            adapter_type=self.chat_model.adapter_type,
+        )
+        self.store.ensure_compatibility(
+            embedding_model=self.embedder.model_name,
+            embedding_dim=self.embedder.dim,
+            tokenizer_id=self.token_counter.tokenizer_id,
+            write_if_empty=False,
+        )
+        extraction_warnings = self.store.get_extraction_warnings(scope)
+        debug = DebugTrace() if trace else None
+
+        t0 = time.monotonic()
+        requirements = analyze_query(task)
+        timings.analyze_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        if debug is not None:
+            debug.requirements = requirements.model_dump(mode="json")
+
+        t0 = time.monotonic()
+        query_vec = self.embedder.embed_query(task)
+        timings.embed_ms = round((time.monotonic() - t0) * 1000.0, 2)
+
+        t0 = time.monotonic()
+        initial_evidence, routed_doc_ids, route_decision = retrieve_initial_leaves(
+            question=task,
+            query_vec=query_vec,
+            mode=active_mode,
+            store=self.store,
+            scope=scope,
+            config=self.config,
+            reranker=self.reranker,
+            ledger=ledger,
+            return_routing_meta=True,
+        )  # type: ignore[misc]
+        timings.initial_retrieve_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        if debug is not None:
+            debug.routed_doc_ids = routed_doc_ids
+            debug.route_decision = route_decision
+            debug.initial_span_ids = [ev.span_id for ev in initial_evidence]
+
+        check_window_k = (
+            self.config.retrieval.matched_top_k
+            if active_mode == "hybrid_matched"
+            else self.config.retrieval.fast_top_k
+        )
+        t0 = time.monotonic()
+        initial_check = check_evidence(
+            requirements, initial_evidence[:check_window_k], self.store, scope, self.config
+        )
+        timings.evidence_check_ms = round((time.monotonic() - t0) * 1000.0, 2)
+        if debug is not None:
+            debug.initial_gaps = [g.model_dump(mode="json") for g in initial_check.gaps]
+
+        escalation_reasons = list(dict.fromkeys(g.reason_code for g in initial_check.gaps))
+        path_taken: PathTaken = "fast"
+        stop_reason = "fast_path_sufficient"
+        evidence_pool = list(initial_evidence)
+
+        should_expand = (
+            (active_mode in ("adaptive", "adaptive_no_planner") and initial_check.has_critical_gap)
+            or active_mode == "deep"
+        )
+        if should_expand:
+            path_taken = "escalated"
+            t0 = time.monotonic()
+            expansion = expand_locally(
+                question=task,
+                query_vec=query_vec,
+                requirements=requirements,
+                initial_evidence=initial_evidence[:check_window_k],
+                initial_gaps=initial_check.gaps,
+                navigator=self.navigator,
+                store=self.store,
+                scope=scope,
+                config=self.config,
+                budget=ledger,
+                token_counter=self.token_counter,
+                chat_model=None,
+                allow_planner=False,
+                force_deep=(active_mode == "deep"),
+            )
+            timings.traversal_ms = round((time.monotonic() - t0) * 1000.0, 2)
+            merged_by_id = {ev.span_id: ev for ev in evidence_pool}
+            for ev in expansion.evidence:
+                if ev.span_id not in merged_by_id or ev.source_channel.startswith("traversal"):
+                    merged_by_id[ev.span_id] = ev
+            evidence_pool = list(merged_by_id.values())
+            stop_reason = expansion.stop_reason
+            if debug is not None:
+                debug.traversal_actions = expansion.actions
+                debug.bridging_clues = expansion.bridging_clues
+                debug.visited_node_ids = expansion.visited_node_ids
+
+        t0 = time.monotonic()
+        pre_pack_check = check_evidence(requirements, evidence_pool, self.store, scope, self.config)
+        packed = pack_original_spans(
+            candidates=evidence_pool,
+            requirements=requirements,
+            check_result=pre_pack_check,
+            mode=active_mode,
+            path_taken=path_taken,
+            config=self.config,
+            token_counter=self.token_counter,
+            max_tokens_override=budget_tokens,
+            store=self.store,
+            scope=scope,
+        )
+        post_check = check_evidence(requirements, packed, self.store, scope, self.config)
+        if (
+            path_taken == "fast"
+            and active_mode in ("adaptive", "adaptive_no_planner")
+            and not initial_check.gaps
+            and post_check.gaps
+        ):
+            packed = pack_original_spans(
+                candidates=evidence_pool,
+                requirements=requirements,
+                check_result=pre_pack_check,
+                mode=active_mode,
+                path_taken=path_taken,
+                config=self.config,
+                token_counter=self.token_counter,
+                max_tokens_override=budget_tokens,
+                disable_elastic=True,
+                store=self.store,
+                scope=scope,
+            )
+            post_check = check_evidence(requirements, packed, self.store, scope, self.config)
+        timings.packing_ms = round((time.monotonic() - t0) * 1000.0, 2)
+
+        items: list[ContextPackItem] = []
+        rendered_blocks: list[str] = []
+        total_tok = 0
+        for sp in packed:
+            tok = sp.token_count if sp.token_count > 0 else self.token_counter.count(sp.original_text)
+            total_tok += tok
+            items.append(
+                ContextPackItem(
+                    span_id=sp.span_id,
+                    node_id=sp.node_id,
+                    doc_id=sp.doc_id,
+                    doc_title=sp.doc_title,
+                    revision=sp.revision,
+                    heading_path=sp.heading_path,
+                    locator=sp.locator,
+                    bbox=sp.bbox,
+                    token_count=tok,
+                    source_channel=sp.source_channel,
+                    original_text=sp.original_text,
+                )
+            )
+            bbox_str = f" bbox={sp.bbox}" if sp.bbox else ""
+            rendered_blocks.append(
+                f"[{sp.span_id}] {sp.doc_title} (rev {sp.revision}, {sp.locator}{bbox_str}) | {sp.heading_path}\n"
+                f"{sp.original_text}"
+            )
+
+        if debug is not None:
+            debug.packed_span_ids = [it.span_id for it in items]
+            debug.post_pack_gaps = [g.model_dump(mode="json") for g in post_check.gaps]
+
+        timings.total_ms = round((time.monotonic() - t_total) * 1000.0, 2)
+        self.store.log_audit(
+            client=client,
+            tool="context_pack",
+            params={"task": task[:120], "mode": active_mode, "budget_tokens": budget_tokens},
+            returned_ids=[it.span_id for it in items],
+            latency_ms=timings.total_ms,
+        )
+
+        return ContextPack(
+            task=task,
+            mode=active_mode,
+            path_taken=path_taken,
+            budget_tokens=budget_tokens,
+            token_count=total_tok,
+            span_count=len(items),
+            routed_doc_ids=routed_doc_ids,
+            route_decision=route_decision,
+            escalation_reasons=escalation_reasons,
+            missing_evidence=[g.description for g in post_check.gaps if g.is_structural_impossibility],
+            extraction_warnings=extraction_warnings,
+            stop_reason=stop_reason,
+            items=items,
+            rendered_text="\n\n---\n\n".join(rendered_blocks),
             timings=timings,
             debug_trace=debug,
         )

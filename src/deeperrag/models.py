@@ -80,6 +80,16 @@ class TreeNode(BaseModel):
     extraction_flags: list[ExtractionFlag] = Field(default_factory=lambda: ["ok"])
 
 
+class DocumentCard(BaseModel):
+    doc_id: str
+    title: str
+    filename_words: str = ""
+    top_headings: str = ""
+    cover_text: str = ""
+    covered_years: list[int] = Field(default_factory=list)
+    card_text: str = ""
+
+
 class SpanRecord(BaseModel):
     span_id: str
     node_id: str
@@ -91,6 +101,7 @@ class SpanRecord(BaseModel):
     end_page: int | None = None
     start_line: int | None = None
     end_line: int | None = None
+    bbox: list[float] | None = None
     token_count: int = 0
     is_table: bool = False
     table_id: str | None = None
@@ -163,6 +174,7 @@ class EvidenceSpan(BaseModel):
     end_page: int | None = None
     start_line: int | None = None
     end_line: int | None = None
+    bbox: list[float] | None = None
     original_text: str
     token_count: int
     is_table: bool = False
@@ -256,6 +268,7 @@ class VerifiedCitation(BaseModel):
     doc_title: str
     revision: int
     locator: str
+    bbox: list[float] | None = None
     quote: str
     char_start: int
     char_end: int
@@ -319,15 +332,61 @@ class StageTimings(BaseModel):
 
 class DebugTrace(BaseModel):
     requirements: dict[str, Any] = Field(default_factory=dict)
+    routed_doc_ids: list[str] = Field(default_factory=list)
+    route_decision: str = "off"
     initial_span_ids: list[str] = Field(default_factory=list)
     initial_gaps: list[dict[str, Any]] = Field(default_factory=list)
     traversal_actions: list[dict[str, Any]] = Field(default_factory=list)
+    bridging_clues: list[str] = Field(default_factory=list)
     visited_node_ids: list[str] = Field(default_factory=list)
     planner_called: bool = False
     planner_candidate_ids: list[str] = Field(default_factory=list)
     planner_selected_ids: list[str] = Field(default_factory=list)
     packed_span_ids: list[str] = Field(default_factory=list)
     post_pack_gaps: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class ContextPackItem(BaseModel):
+    span_id: str
+    node_id: str
+    doc_id: str
+    doc_title: str
+    revision: int
+    heading_path: str
+    locator: str
+    bbox: list[float] | None = None
+    token_count: int
+    source_channel: str
+    original_text: str
+
+
+class ContextPack(BaseModel):
+    task: str
+    mode: QueryMode
+    path_taken: PathTaken
+    budget_tokens: int
+    token_count: int
+    span_count: int
+    routed_doc_ids: list[str] = Field(default_factory=list)
+    route_decision: str = "off"
+    escalation_reasons: list[str] = Field(default_factory=list)
+    missing_evidence: list[str] = Field(default_factory=list)
+    extraction_warnings: list[str] = Field(default_factory=list)
+    stop_reason: str = "fast_path_sufficient"
+    items: list[ContextPackItem] = Field(default_factory=list)
+    rendered_text: str = ""
+    timings: StageTimings = Field(default_factory=StageTimings)
+    debug_trace: DebugTrace | None = None
+
+
+class AuditEntry(BaseModel):
+    audit_id: int
+    timestamp_utc: str
+    client: str
+    tool: str
+    params: dict[str, Any] = Field(default_factory=dict)
+    returned_ids: list[str] = Field(default_factory=list)
+    latency_ms: float = 0.0
 
 
 class QueryResponse(BaseModel):

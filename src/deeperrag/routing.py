@@ -6,6 +6,7 @@ import re
 from collections import defaultdict
 from typing import Sequence
 
+from deeperrag.clues import extract_bridging_clues
 from deeperrag.config import AppConfig
 from deeperrag.models import (
     EvidenceCheckResult,
@@ -212,6 +213,7 @@ def _detect_calc_op(question: str) -> tuple[str | None, str | None]:
         p in q
         for p in (
             "difference between",
+            "difference in",
             "change from",
             "increase from",
             "decrease from",
@@ -388,7 +390,7 @@ def _contains_term(text_low: str, term_norm: str) -> bool:
     parts = [p for p in _WORD_RE.findall(term_norm) if len(p) > 2]
     if len(parts) >= 2:
         return all(_contains_term(text_low, p) for p in parts)
-    # English plural/morphological stem tolerance (logs -> log, policies -> policy, batches -> batch)
+    # English plural/morphological stem tolerance (logs to log, policies to policy, batches to batch)
     if term_norm.endswith("ies") and len(term_norm) >= 5:
         stem = term_norm[:-3] + "y"
         if re.search(rf"\b{re.escape(stem)}\b", text_low):
@@ -434,7 +436,21 @@ def _span_locally_binds_slot(
         slot_in_win = _contains_term(win_low, slot.normalized) or (
             slot.kind in ("section_target", "version", "entity", "operand")
             and _contains_term(combined_ctx, slot.normalized)
-            and any(_contains_term(win_low, part) for part in _WORD_RE.findall(slot.normalized) if len(part) > 2)
+            and (
+                any(_contains_term(win_low, part) for part in _WORD_RE.findall(slot.normalized) if len(part) > 2)
+                or (
+                    slot.kind == "entity"
+                    and _contains_term(span.doc_title.lower(), slot.normalized)
+                    and any(
+                        _contains_term(win_low, other)
+                        for other in (
+                            [p.lower() for p in req.periods]
+                            + [e.lower() for e in req.entities if e.lower() != slot.normalized]
+                            + list(attr_terms)
+                        )
+                    )
+                )
+            )
         )
         if not slot_in_win:
             continue
@@ -754,6 +770,95 @@ def check_evidence(
                         )
                     )
 
+    # 2b. Cross-document bridging clues: check missing query attributes ONLY against
+    # the entity-anchored causal chain (required-entity bound + entity-mentioning + traversal spans),
+    # so unrelated distractor docs matching only generic attributes cannot mask Hop-2 / Hop-3 gaps.
+    if config.traversal.clue_chaining_enabled and req.attributes:
+        trav_spans = [ev for ev in evidence if ev.source_channel.startswith("traversal:")]
+        entity_terms = [e.lower() for e in (req.entities + req.operands) if len(e) >= 3]
+        entity_bound_ids: set[str] = set()
+        for slot in req.slots:
+            if slot.kind in ("entity", "operand", "section_target"):
+                entity_bound_ids.update(slot_bindings.get(slot.slot_id, []))
+        # Rank initial entity-anchored spans by how many query entities they match (weighted by specificity)
+        scored_hop1: list[tuple[int, EvidenceSpan]] = []
+        for ev in evidence:
+            if ev.source_channel.startswith("traversal:"):
+                continue
+            ev_low = ev.original_text.lower()
+            ent_score = sum(
+                (2 if " " in et or len(et) >= 5 else 1)
+                for et in entity_terms
+                if _contains_term(ev_low, et)
+            )
+            if ent_score > 0:
+                scored_hop1.append((ent_score, ev))
+            elif ev.span_id in entity_bound_ids:
+                scored_hop1.append((1, ev))
+        if scored_hop1:
+            max_ent_score = max(sc for sc, _ in scored_hop1)
+            hop1_anchored = [ev for sc, ev in scored_hop1 if sc == max_ent_score]
+        else:
+            hop1_anchored = []
+        # Build causal chain: reached traversal spans + Hop-1 entity-anchored spans
+        chain_spans: list[EvidenceSpan] = []
+        seen_chain_ids: set[str] = set()
+        for ev in (*trav_spans, *hop1_anchored):
+            if ev.span_id not in seen_chain_ids:
+                seen_chain_ids.add(ev.span_id)
+                chain_spans.append(ev)
+        if chain_spans:
+            chain_blob_low = " ".join(ev.original_text.lower() for ev in chain_spans)
+            missing_attrs = [a for a in req.attributes[:6] if not _contains_term(chain_blob_low, a)]
+            if missing_attrs:
+                chain_doc_ids = {ev.doc_id for ev in chain_spans}
+                chain_node_ids = {ev.node_id for ev in chain_spans}
+                prior_codes = re.findall(r"\b[A-Z]{2,6}-\d{2,6}(?:-[A-Z0-9]{1,6})?\b", chain_blob_low.upper())
+                hop1_clues = extract_bridging_clues(hop1_anchored[:3], req, max_clues=4) if hop1_anchored else []
+                clues = extract_bridging_clues(
+                    chain_spans[:4],
+                    req,
+                    max_clues=config.traversal.max_bridging_clues + 1,
+                    anchor_terms=prior_codes + hop1_clues,
+                )
+                for clue in clues:
+                    is_code_clue = bool(re.fullmatch(r"[A-Z]{2,6}-\d{2,6}(?:-[A-Z0-9]{1,6})?", clue))
+                    # Query FTS5 on the exact bridging clue alone so ubiquitous query attributes never dilute IDF
+                    clue_hits = store.search_bm25_nodes(clue, scope, {"leaf"}, top_k=10)
+                    for nid, _ in clue_hits:
+                        if nid in chain_node_ids:
+                            continue
+                        meta = store.get_node_meta(nid, scope)
+                        if meta is None:
+                            continue
+                        # Require cross-document bridge (or exact structured code bridge)
+                        if meta.doc_id in chain_doc_ids and not is_code_clue:
+                            continue
+                        target_spans = store.get_evidence_spans_for_nodes([nid], scope).get(nid, [])
+                        if not target_spans:
+                            continue
+                        t_low = " ".join(sp.original_text.lower() for sp in target_spans)
+                        if _contains_term(t_low, clue.lower()) and any(
+                            _contains_term(t_low, ma) for ma in missing_attrs
+                        ):
+                            key = ("clue_bridge", nid)
+                            if key not in seen_ref_gaps:
+                                seen_ref_gaps.add(key)
+                                result.gaps.append(
+                                    Gap(
+                                        gap_type=GapType.UNRESOLVED_REFERENCE,
+                                        reason_code="bridging_clue_unretrieved",
+                                        description=(
+                                            f"Bridging clue '{clue}' links to unretrieved evidence "
+                                            f"'{meta.title}' covering missing attribute(s) {missing_attrs[:2]}."
+                                        ),
+                                        missing_item=clue,
+                                        target_node_id=nid,
+                                        raw_target=clue,
+                                    )
+                                )
+                                break
+
     # 3. Class 3: MISSING_DEFINITION
     all_defs = store.list_all_definitions(scope)
     if all_defs:
@@ -805,7 +910,13 @@ def check_evidence(
         if ev.is_table and ev.table_id and ev.table_id not in seen_tables:
             seen_tables.add(ev.table_id)
             rg_count = int(ev.table_meta.get("row_group_count", 1))
-            if rg_count > 1 and (missing_required_slots or req.calc_op is not None or req.query_type == "comparison"):
+            is_row_span = bool(ev.table_meta.get("is_row_span", False))
+            needs_more_rows = (
+                bool(missing_required_slots)
+                or (not is_row_span and (req.calc_op is not None or req.query_type == "comparison"))
+                or (is_row_span and len(req.operands) >= 2)
+            )
+            if rg_count > 1 and needs_more_rows:
                 siblings = store.get_table_sibling_spans(ev.table_id, scope)
                 missing_sibs = [s for s in siblings if s.span_id not in present_span_ids]
                 if missing_sibs:
@@ -842,10 +953,13 @@ def check_evidence(
     if len(result.bound_span_ids) >= 2 and req.query_type in ("lookup", "boolean_or_existence"):
         value_to_spans: dict[tuple[str, str], list[EvidenceSpan]] = defaultdict(list)
         bound_ev = [ev for ev in evidence if ev.span_id in bound_span_set]
+        specific_entities = [e.lower() for e in req.entities if " " in e or len(e) >= 5] or [
+            e.lower() for e in req.entities
+        ]
         for ev in bound_ev:
             for win in _iter_local_windows(ev):
                 win_low = win.lower()
-                if req.entities and not any(_contains_term(win_low, e.lower()) for e in req.entities):
+                if specific_entities and not any(_contains_term(win_low, e) for e in specific_entities):
                     continue
                 if req.attributes and not any(_contains_term(win_low, a) for a in req.attributes[:3]):
                     continue

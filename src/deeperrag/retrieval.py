@@ -8,6 +8,7 @@ from typing import Sequence
 import numpy as np
 
 from deeperrag.budget import BudgetLedger
+from deeperrag.cards import select_document_route
 from deeperrag.config import AppConfig, QueryMode
 from deeperrag.models import (
     EvidenceCheckResult,
@@ -28,7 +29,7 @@ def reciprocal_rank_fusion(
     dense_weight: float = 1.0,
     bm25_weight: float = 1.0,
 ) -> dict[str, tuple[float, float, float]]:
-    """Returns node_id -> (rrf_score, dense_score, bm25_score)."""
+    """Returns a mapping from node_id to (rrf_score, dense_score, bm25_score)."""
     scores: dict[str, list[float]] = {}
     for rank, (nid, d_score) in enumerate(dense_hits, start=1):
         entry = scores.setdefault(nid, [0.0, 0.0, 0.0])
@@ -50,17 +51,57 @@ def retrieve_initial_leaves(
     config: AppConfig,
     reranker: Reranker | None = None,
     ledger: BudgetLedger | None = None,
-) -> list[EvidenceSpan]:
-    """Runs pre-filtered leaf retrieval for dense or hybrid channels with deterministic tie-breaking."""
+    return_routing_meta: bool = False,
+) -> list[EvidenceSpan] | tuple[list[EvidenceSpan], list[str], str]:
+    """Runs pre-filtered leaf retrieval with optional document-card routing for hybrid/adaptive modes."""
     r = config.retrieval
     cand_k = r.candidates_per_channel
-    dense_hits = store.search_dense_nodes(query_vec, scope, {"leaf"}, top_k=cand_k)
+
+    routed_doc_ids: list[str] = []
+    route_decision = "off"
+    card_score_map: dict[str, float] = {}
+    effective_scope = scope
+
+    # Name/year-aware Document Card routing for multi-document corpora (skip on pure dense baseline)
+    if mode != "dense" and r.route_mode != "off" and r.route_docs > 0:
+        allowed_docs = store.resolve_allowed_doc_ids(scope)
+        total_in_scope = len(allowed_docs) if allowed_docs is not None else len(store.list_documents())
+        if total_in_scope > r.route_docs:
+            card_hits = store.find_documents(question, scope, k=max(r.route_docs * 2, 6))
+            if card_hits:
+                routed_doc_ids, route_decision = select_document_route(
+                    card_hits,
+                    route_mode=r.route_mode,
+                    route_docs=r.route_docs,
+                    route_sure=r.route_sure,
+                )
+                top1_card_score = card_hits[0].score
+                if top1_card_score > 1e-9:
+                    card_score_map = {
+                        c.doc_id: (c.score / top1_card_score)
+                        for c in card_hits[: r.route_docs]
+                    }
+                if route_decision == "pinned" and routed_doc_ids:
+                    effective_scope = ScopeFilter(
+                        doc_ids=routed_doc_ids,
+                        path_prefix=scope.path_prefix if scope else None,
+                        tags=scope.tags if scope else None,
+                        revisions=scope.revisions if scope else None,
+                    )
+
+    dense_hits = store.search_dense_nodes(query_vec, effective_scope, {"leaf"}, top_k=cand_k)
 
     if mode == "dense":
         ranked_nodes = [(nid, d_score, d_score, 0.0) for nid, d_score in dense_hits]
         channel = "dense"
     else:
-        bm25_hits = store.search_bm25_nodes(question, scope, {"leaf"}, top_k=cand_k)
+        bm25_hits = store.search_bm25_nodes(question, effective_scope, {"leaf"}, top_k=cand_k)
+        # Fallback to full user scope if a pinned document produced zero hits
+        if route_decision == "pinned" and not dense_hits and not bm25_hits:
+            route_decision = "fallback_unpinned"
+            effective_scope = scope
+            dense_hits = store.search_dense_nodes(query_vec, scope, {"leaf"}, top_k=cand_k)
+            bm25_hits = store.search_bm25_nodes(question, scope, {"leaf"}, top_k=cand_k)
         fused = reciprocal_rank_fusion(
             dense_hits,
             bm25_hits,
@@ -75,7 +116,7 @@ def retrieve_initial_leaves(
         channel = "hybrid"
 
     node_ids = [item[0] for item in ranked_nodes[: max(cand_k, r.matched_top_k)]]
-    spans_by_node = store.get_evidence_spans_for_nodes(node_ids, scope)
+    spans_by_node = store.get_evidence_spans_for_nodes(node_ids, effective_scope)
 
     candidates: list[EvidenceSpan] = []
     seen_span_ids: set[str] = set()
@@ -84,16 +125,21 @@ def retrieve_initial_leaves(
             if sp.span_id in seen_span_ids:
                 continue
             seen_span_ids.add(sp.span_id)
+            boosted_rrf = rrf_s
+            if route_decision == "boost" and sp.doc_id in card_score_map:
+                boosted_rrf = rrf_s * (1.0 + r.route_boost_weight * card_score_map[sp.doc_id])
             candidates.append(
                 sp.model_copy(
                     update={
                         "dense_score": d_s,
                         "bm25_score": b_s,
-                        "rrf_score": rrf_s,
+                        "rrf_score": boosted_rrf,
                         "source_channel": channel,
                     }
                 )
             )
+    if route_decision == "boost":
+        candidates.sort(key=lambda sp: (-sp.rrf_score, -sp.dense_score, sp.span_id))
 
     # Apply optional reranker consistently across comparable modes
     if reranker is not None and candidates:
@@ -114,15 +160,19 @@ def retrieve_initial_leaves(
         rescored.sort(key=lambda sp: (-(sp.rerank_score or 0.0), -sp.rrf_score, sp.span_id))
         candidates = rescored + tail
 
+    if return_routing_meta:
+        return candidates, routed_doc_ids, route_decision
     return candidates
 
 
 _HIGH_PRIORITY_TRAV_CHANNELS = {
     "traversal:unresolved_cross_reference",
     "traversal:incoming_amendment_unretrieved",
+    "traversal:bridging_clue_unretrieved",
     "traversal:definition",
     "traversal:table_sibling",
     "traversal:operand_lookup",
+    "traversal:clue_chain",
     "traversal:planner",
 }
 
@@ -205,11 +255,34 @@ def pack_original_spans(
         return True
 
     # Pass 1: Reserve top bound span per distinct requirement slot
+    # On calculation queries, prefer structured table spans carrying numeric periods over narrative prose.
+    def _slot_key(sp: EvidenceSpan) -> tuple[int, float, float, float, str]:
+        tbl_pref = 0 if (requirements.calc_op is not None and sp.is_table) else 1
+        base = _candidate_priority_key(sp)
+        return (tbl_pref, base[0], base[1], base[2], base[3])
+
     for slot in requirements.slots:
         matched_ids = check_result.slot_bindings.get(slot.slot_id, [])
         slot_cands = [by_id[sid] for sid in matched_ids if sid in by_id]
-        slot_cands.sort(key=_candidate_priority_key)
+        slot_cands.sort(key=_slot_key)
         for sp in slot_cands[:1]:
+            try_add(sp)
+
+    # On two-period calculation queries, guarantee the top table span carrying both periods survives packing
+    if requirements.calc_op is not None and len(requirements.periods) >= 2:
+        p_pair = [p.lower() for p in requirements.periods[:2]]
+        table_cands = [
+            sp
+            for sp in by_id.values()
+            if sp.is_table
+            and sp.table_meta
+            and all(
+                any(p in str(h).lower() for h in sp.table_meta.get("headers", []))
+                for p in p_pair
+            )
+        ]
+        table_cands.sort(key=_candidate_priority_key)
+        for sp in table_cands[:2]:
             try_add(sp)
 
     # Pass 1b: Preserve linked definitions, cross-ref targets, and incoming amendments already in pool

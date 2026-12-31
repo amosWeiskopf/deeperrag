@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 from typing import Sequence
 
+from deeperrag.cards import build_document_card
 from deeperrag.config import AppConfig
 from deeperrag.ingest.chunker import build_tree_and_spans
 from deeperrag.ingest.graph_extractor import extract_graph_and_definitions
@@ -112,6 +113,25 @@ def ingest_paths(
         report.embedding_ms += (time.monotonic() - t_emb) * 1000.0
         report.embedding_tokens += emb_tokens
 
+        # Build document card from cover pages (1-2) or opening text + top-level headings
+        cover_parts = [
+            b.text
+            for b in parsed.blocks
+            if (parsed.file_type == "pdf" and (b.start_page or 1) <= 2)
+            or (parsed.file_type != "pdf" and (b.start_line or 1) <= 60)
+        ]
+        top_headings = [
+            n.title for n in nodes if n.node_type in ("section", "subsection", "table")
+        ]
+        doc_card = build_document_card(
+            doc_id=doc_id,
+            title=parsed.title,
+            source_path=canonical,
+            cover_text=" ".join(cover_parts),
+            top_headings=top_headings,
+            effective_date=parsed.effective_date,
+        )
+
         vec_map = {nodes[i].node_id: matrix[i] for i in range(len(nodes))}
         action = store.upsert_document_atomic(
             document=doc_record,
@@ -123,6 +143,7 @@ def ingest_paths(
             embedding_model=embedder.model_name,
             embedding_dim=embedder.dim,
             tokenizer_id=token_counter.tokenizer_id,
+            card=doc_card,
         )
         if action == "added":
             report.docs_added += 1

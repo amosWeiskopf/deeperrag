@@ -12,6 +12,7 @@ from deeperrag.config import ALL_MODES, AppConfig, QueryMode, load_config
 from deeperrag.engine import AdaptiveRAGEngine
 from deeperrag.eval.runner import run_evaluation
 from deeperrag.ingest import ingest_paths
+from deeperrag.mcp_server import serve_mcp_stdio
 from deeperrag.models import QueryResponse, ScopeFilter
 from deeperrag.providers import build_embedder
 from deeperrag.store import IndexCompatibilityError, IndexStore
@@ -227,6 +228,103 @@ def _cmd_ask(args: argparse.Namespace) -> int:
         store.close()
 
 
+def _cmd_find_docs(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        hits = store.find_documents(args.query, scope=None, k=args.k)
+        if args.json:
+            print(
+                json.dumps(
+                    [
+                        {
+                            "doc_id": h.doc_id,
+                            "title": h.title,
+                            "score": h.score,
+                            "bm25_score": h.bm25_score,
+                            "name_score": h.name_score,
+                            "year_score": h.year_score,
+                            "matched_names": h.matched_names,
+                            "matched_years": h.matched_years,
+                        }
+                        for h in hits
+                    ],
+                    indent=2,
+                )
+            )
+        else:
+            for idx, h in enumerate(hits, start=1):
+                print(
+                    f"[{idx}] {h.title} ({h.doc_id}) | score={h.score:.3f} "
+                    f"(bm25={h.bm25_score:.2f}, names={h.matched_names}, years={h.matched_years})"
+                )
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_context(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        scope = ScopeFilter(
+            doc_ids=args.doc_id or None,
+            path_prefix=args.path_prefix or None,
+            tags=args.tag or None,
+        )
+        engine = AdaptiveRAGEngine(store=store, config=cfg)
+        pack = engine.compile_context(
+            task=args.task,
+            budget_tokens=args.budget,
+            mode=args.mode,
+            scope=None if scope.is_empty() else scope,
+            trace=args.trace,
+            client="cli",
+        )
+        if args.json:
+            print(json.dumps(pack.model_dump(mode="json"), indent=2))
+        else:
+            print(
+                f"ContextPack: mode={pack.mode} | path={pack.path_taken} | "
+                f"route={pack.route_decision} ({pack.routed_doc_ids}) | "
+                f"{pack.span_count} spans ({pack.token_count}/{pack.budget_tokens} tok) | "
+                f"total={pack.timings.total_ms:.1f} ms"
+            )
+            print("")
+            print(pack.rendered_text)
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_serve_mcp(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        serve_mcp_stdio(store=store, config=cfg)
+        return 0
+    finally:
+        store.close()
+
+
+def _cmd_audit(args: argparse.Namespace) -> int:
+    cfg = load_config(args.config)
+    store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
+    try:
+        entries = store.read_audit_log(limit=args.limit)
+        if args.json:
+            print(json.dumps([e.model_dump(mode="json") for e in entries], indent=2))
+        else:
+            for e in entries:
+                print(
+                    f"{e.timestamp_utc}  {e.client:12s}  {e.tool:22s}  "
+                    f"ids={len(e.returned_ids):2d}  {e.latency_ms:6.1f}ms  {json.dumps(e.params)}"
+                )
+        return 0
+    finally:
+        store.close()
+
+
 def _cmd_eval(args: argparse.Namespace) -> int:
     cfg = load_config(args.config)
     store = IndexStore(_resolve_store_path(cfg, args.db), cfg)
@@ -249,6 +347,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
             modes=modes,
             out_dir=args.out,
             max_eval_usd=args.max_eval_usd,
+            record_cassettes=args.record_cassettes,
+            replay_cassettes=args.replay_cassettes,
         )
         print(f"Evaluation complete. Reports written to {Path(args.out).resolve()}")
         for m in modes:
@@ -319,8 +419,43 @@ def build_parser() -> argparse.ArgumentParser:
     p_ev.add_argument("--config", default=None)
     p_ev.add_argument("--out", default="./eval/results")
     p_ev.add_argument("--max-eval-usd", type=float, default=None)
+    p_ev.add_argument("--record-cassettes", default=None, help="Record live LLM calls to JSONL cassette.")
+    p_ev.add_argument("--replay-cassettes", default=None, help="Replay recorded LLM calls offline from JSONL.")
     p_ev.add_argument("--rebuild", action="store_true")
     p_ev.set_defaults(func=_cmd_eval)
+
+    p_fd = sub.add_parser("find-docs", help="Rank documents using Document Cards (rare names + years + BM25).")
+    p_fd.add_argument("query", help="Question or entity query.")
+    p_fd.add_argument("--k", type=int, default=5)
+    p_fd.add_argument("--db", default=None)
+    p_fd.add_argument("--config", default=None)
+    p_fd.add_argument("--json", action="store_true")
+    p_fd.set_defaults(func=_cmd_find_docs)
+
+    p_ctx = sub.add_parser("context", help="Compile a cited, token-budgeted context pack with zero answer LLM calls.")
+    p_ctx.add_argument("task", help="Task or question to compile evidence for.")
+    p_ctx.add_argument("--budget", type=int, default=3000, help="Max source tokens in compiled pack.")
+    p_ctx.add_argument("--mode", choices=list(ALL_MODES), default=None)
+    p_ctx.add_argument("--db", default=None)
+    p_ctx.add_argument("--config", default=None)
+    p_ctx.add_argument("--doc-id", action="append", default=[])
+    p_ctx.add_argument("--path-prefix", default=None)
+    p_ctx.add_argument("--tag", action="append", default=[])
+    p_ctx.add_argument("--trace", action="store_true")
+    p_ctx.add_argument("--json", action="store_true")
+    p_ctx.set_defaults(func=_cmd_context)
+
+    p_mcp = sub.add_parser("serve-mcp", help="Run the read-only local stdio MCP server for AI agents.")
+    p_mcp.add_argument("--db", default=None)
+    p_mcp.add_argument("--config", default=None)
+    p_mcp.set_defaults(func=_cmd_serve_mcp)
+
+    p_aud = sub.add_parser("audit", help="Display the append-only read and MCP audit log.")
+    p_aud.add_argument("--limit", type=int, default=30)
+    p_aud.add_argument("--db", default=None)
+    p_aud.add_argument("--config", default=None)
+    p_aud.add_argument("--json", action="store_true")
+    p_aud.set_defaults(func=_cmd_audit)
 
     return parser
 
