@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "dataset_path": "/home/amos/amos_projects/deeperrag/eval/heldout.jsonl",
+    "dataset_path": "./eval/heldout.jsonl",
     "dataset_sha256": "43e11b7ae9f216c33dda4c863edca8e852f2ba2d8973e1d0f9787f552e643d90",
     "config_sha256": "9bf0cae018ef75c93e09b6779e79b4a6307f4fc5cf917ca884dca082841030c3",
     "corpus_sha256": "6e8beb8e1e4369b6e5206877374bc23955cbc17b9a272d22cd9d6affcc0f3b32",
@@ -1065,5 +1065,5 @@
       "warm_p95_ms": 184.7
     }
   ],
-  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset /home/amos/amos_projects/deeperrag/eval/heldout.jsonl --db .rag/benchmark.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep"
+  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/heldout.jsonl --db .rag/benchmark.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep"
 }

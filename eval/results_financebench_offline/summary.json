@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "dataset_path": "/home/amos/amos_projects/deeperrag/eval/financebench_20_all.jsonl",
+    "dataset_path": "./eval/financebench_20_all.jsonl",
     "dataset_sha256": "b8c56c09c9736fc8805c61d8959ccb462b81025c9c7fbb2d1e70e9ce795574b6",
     "config_sha256": "c693c90d686d784363ba9e9134cdb1741b05f201ce65f12007de93d9bcecc016",
     "corpus_sha256": "a865265f8b9edc6a773eb2179e2be3970fa8c588ef76b04d9e2708ce4511128c",
@@ -377,5 +377,5 @@
       "warm_p95_ms": 628.85
     }
   ],
-  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset /home/amos/amos_projects/deeperrag/eval/financebench_20_all.jsonl --db .rag/financebench/fb20.sqlite3 --modes dense,hybrid,adaptive"
+  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/financebench_20_all.jsonl --db .rag/financebench/fb20.sqlite3 --modes dense,hybrid,adaptive"
 }

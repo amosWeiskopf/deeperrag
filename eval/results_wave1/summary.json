@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "dataset_path": "/home/amos/amos_projects/deeperrag/eval/wave1_hard.jsonl",
+    "dataset_path": "./eval/wave1_hard.jsonl",
     "dataset_sha256": "ad0531546e0f209d286e5a36a118519ee7d423eb92cbb3f9f7462bf5273f1855",
     "config_sha256": "45d80ecbc1a7e64769bffd5f6ebbcb2a2f1614ad7c964a2a64b6af6f9c8f32ee",
     "corpus_sha256": "f4beb82616f41a17582e1629f2b94f792a9b091361c8788774609b0e4f6dd336",
@@ -771,5 +771,5 @@
       "warm_p95_ms": 121.7
     }
   ],
-  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset /home/amos/amos_projects/deeperrag/eval/wave1_hard.jsonl --db .rag/wave1_bench.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep"
+  "live_eval_command": "RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/wave1_hard.jsonl --db .rag/wave1_bench.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep"
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Sequence
@@ -16,9 +17,11 @@ class FastEmbedReranker:
         self,
         model_name: str = "Xenova/ms-marco-MiniLM-L-6-v2",
         cache_dir: str = "~/.cache/deeperrag/models",
+        threads: int | None = None,
     ) -> None:
         self._model_name = model_name
         self._cache_dir = str(Path(cache_dir).expanduser())
+        self._threads = threads or min(16, os.cpu_count() or 8)
         Path(self._cache_dir).mkdir(parents=True, exist_ok=True)
         self._model = None
 
@@ -31,6 +34,7 @@ class FastEmbedReranker:
             self._model = TextCrossEncoder(
                 model_name=self._model_name,
                 cache_dir=self._cache_dir,
+                threads=self._threads,
             )
 
     @property

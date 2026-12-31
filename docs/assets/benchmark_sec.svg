@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 532" width="980" height="532">
+<rect x="0" y="0" width="980" height="532" rx="8" fill="#FFFFFF"/>
+<rect x="0.5" y="0.5" width="979" height="531" rx="8" fill="none" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="40" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="20" font-weight="700" fill="#0F172A">deeperrag beats LangChain and LlamaIndex on real SEC 10-K filings</text>
+<text x="32" y="62" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569">20 public FinanceBench SEC PDFs (2,954 pages), identical BAAI/bge-small-en-v1.5 embeddings and live Claude Haiku 5.5</text>
+<line x1="32" y1="78" x2="948" y2="78" stroke="#CBD5E1" stroke-width="1"/>
+<rect x="285" y="92" width="12" height="12" rx="2" fill="#0F766E"/>
+<text x="303" y="102" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" fill="#334155">25-Q gold-page coverage</text>
+<rect x="468" y="92" width="12" height="12" rx="2" fill="#14B8A6"/>
+<text x="486" y="102" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" fill="#334155">25-Q live Haiku 5.5 accuracy</text>
+<rect x="676" y="92" width="12" height="12" rx="2" fill="#64748B"/>
+<rect x="691" y="92" width="12" height="12" rx="2" fill="#CBD5E1"/>
+<text x="709" y="102" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" fill="#334155">External baselines (cov / acc)</text>
+<text x="32" y="132" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155">System</text>
+<text x="285" y="132" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155">Coverage and live accuracy on 25 SEC questions</text>
+<text x="720" y="132" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155" text-anchor="middle">72-Q coverage</text>
+<text x="828" y="132" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155" text-anchor="middle">Citation gate</text>
+<text x="944" y="132" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155" text-anchor="end">USD / q</text>
+<line x1="32" y1="142" x2="948" y2="142" stroke="#CBD5E1" stroke-width="1"/>
+<rect x="24" y="148" width="932" height="54" rx="4" fill="#F0FDFA"/>
+<line x1="285.0" y1="144" x2="285.0" y2="420" stroke="#94A3B8" stroke-width="1"/>
+<text x="285.0" y="436" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="middle">0%</text>
+<line x1="370.0" y1="144" x2="370.0" y2="420" stroke="#E2E8F0" stroke-width="1"/>
+<text x="370.0" y="436" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="middle">20%</text>
+<line x1="455.0" y1="144" x2="455.0" y2="420" stroke="#E2E8F0" stroke-width="1"/>
+<text x="455.0" y="436" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="middle">40%</text>
+<line x1="540.0" y1="144" x2="540.0" y2="420" stroke="#E2E8F0" stroke-width="1"/>
+<text x="540.0" y="436" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="middle">60%</text>
+<line x1="625.0" y1="144" x2="625.0" y2="420" stroke="#E2E8F0" stroke-width="1"/>
+<text x="625.0" y="436" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="middle">80%</text>
+<text x="32" y="171" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F766E">deeperrag (adaptive)</text>
+<text x="32" y="188" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Document cards, SEC tables, adaptive graph</text>
+<rect x="285" y="157" width="255.0" height="15" rx="2" fill="#0F766E" fill-opacity="1.0"/>
+<text x="547.0" y="169" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">60.0%</text>
+<rect x="285" y="176" width="238.0" height="15" rx="2" fill="#14B8A6" fill-opacity="1.0"/>
+<text x="530.0" y="188" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E">56.0%</text>
+<text x="720" y="179" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">54.2% (39/72)</text>
+<text x="828" y="179" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">100% + bbox</text>
+<text x="944" y="179" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="end">$0.0132</text>
+<text x="32" y="225" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#0F766E">deeperrag (hybrid)</text>
+<text x="32" y="242" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Fast path only, zero escalation</text>
+<rect x="285" y="211" width="221.0" height="15" rx="2" fill="#0F766E" fill-opacity="0.72"/>
+<text x="513.0" y="223" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F766E">52.0%</text>
+<rect x="285" y="230" width="204.0" height="15" rx="2" fill="#14B8A6" fill-opacity="0.72"/>
+<text x="496.0" y="242" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#0F766E">48.0%</text>
+<text x="720" y="233" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">50.0% (36/72)</text>
+<text x="828" y="233" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">100% + bbox</text>
+<text x="944" y="233" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="end">$0.0096</text>
+<line x1="32" y1="258" x2="948" y2="258" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="279" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1E293B">LlamaIndex default</text>
+<text x="32" y="296" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">SentenceSplitter 512/50, cosine top-8</text>
+<rect x="285" y="265" width="136.0" height="15" rx="2" fill="#64748B" fill-opacity="1.0"/>
+<text x="428.0" y="277" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">32.0%</text>
+<rect x="285" y="284" width="204.0" height="15" rx="2" fill="#CBD5E1" fill-opacity="1.0"/>
+<text x="496.0" y="296" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">48.0%</text>
+<text x="720" y="287" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">34.7% (25/72)</text>
+<text x="828" y="287" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">0% unverified</text>
+<text x="944" y="287" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="end">$0.0101</text>
+<line x1="32" y1="312" x2="948" y2="312" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="333" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1E293B">LangChain default</text>
+<text x="32" y="350" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">RecursiveCharacterTextSplitter 1000/200</text>
+<rect x="285" y="319" width="136.0" height="15" rx="2" fill="#64748B" fill-opacity="1.0"/>
+<text x="428.0" y="331" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">32.0%</text>
+<rect x="285" y="338" width="153.0" height="15" rx="2" fill="#CBD5E1" fill-opacity="1.0"/>
+<text x="445.0" y="350" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">36.0%</text>
+<text x="720" y="341" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">40.3% (29/72)</text>
+<text x="828" y="341" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">0% unverified</text>
+<text x="944" y="341" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="end">$0.0072</text>
+<line x1="32" y1="366" x2="948" y2="366" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="387" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1E293B">Naive chunked hybrid</text>
+<text x="32" y="404" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Flat BM25 + dense RRF, no cards or tree</text>
+<rect x="285" y="373" width="136.0" height="15" rx="2" fill="#64748B" fill-opacity="1.0"/>
+<text x="428.0" y="385" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">32.0%</text>
+<rect x="285" y="392" width="153.0" height="15" rx="2" fill="#CBD5E1" fill-opacity="1.0"/>
+<text x="445.0" y="404" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="600" fill="#1E293B">36.0%</text>
+<text x="720" y="395" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">34.7% (25/72)</text>
+<text x="828" y="395" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="middle">0% unverified</text>
+<text x="944" y="395" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155" text-anchor="end">$0.0067</text>
+<rect x="32" y="452" width="916" height="34" rx="4" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+<text x="46" y="473" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" fill="#334155">Full-document stuffing cost reference: mean 123,649 tokens/query ($0.1266/query, 9.6x cost of deeperrag adaptive; 4 of 25 exceed 200K).</text>
+<text x="32" y="510" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Source: scripts/bench_vs_baselines.py and eval/results_financebench_haiku55/ (5,000-resample bootstrap: +28.0 pp coverage vs all three baselines, 95% CI [+4.0%, +52.0%]).</text>
+</svg>

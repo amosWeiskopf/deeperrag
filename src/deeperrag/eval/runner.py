@@ -772,15 +772,19 @@ def run_evaluation(
                 )
             bootstrap_comparisons[f"adaptive_vs_{baseline}"] = comp
 
+    try:
+        ds_display = str(ds_path.relative_to(Path.cwd().resolve()))
+    except ValueError:
+        ds_display = ds_path.name
     live_command = (
-        f"RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL={config.models.answer_model} "
-        f"RAG_EVAL_MAX_USD=2.00 rag eval --dataset {ds_path} --db {store.db_path} "
+        f"RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL={config.models.answer_model} "
+        f"RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./{ds_display} --db {store.db_path} "
         f"--modes {','.join(active_modes)}"
     )
 
     summary: dict[str, Any] = {
         "metadata": {
-            "dataset_path": str(ds_path),
+            "dataset_path": f"./{ds_display}",
             "dataset_sha256": _sha256_file(ds_path),
             "config_sha256": config.canonical_sha256(),
             "corpus_sha256": _sha256_corpus(store),

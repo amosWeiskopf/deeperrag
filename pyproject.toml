@@ -24,6 +24,10 @@ dev = [
 ocr = [
     "docling>=2.0.0",
 ]
+bench = [
+    "langchain-text-splitters>=0.3.0",
+    "llama-index-core>=0.12.0",
+]
 
 [project.scripts]
 rag = "deeperrag.cli:main"
