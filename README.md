@@ -121,10 +121,11 @@ export RAG_LLM_BASE_URL="http://127.0.0.1:11434/v1"
 export RAG_LLM_MODEL="local-ollama"
 rag ask "How long are Enterprise logs kept?" --mode adaptive
 
-# Native Anthropic Messages API (uses ephemeral system prefix prompt caching)
+# Native Anthropic Messages API (Claude 5.5 uses ephemeral prefix caching and output_config.effort="low")
 export ANTHROPIC_API_KEY="your-key"
 export RAG_LLM_PROVIDER="anthropic"
-export RAG_LLM_MODEL="claude-3-5-haiku-latest"
+export RAG_LLM_MODEL="claude-haiku-5-5"
+export RAG_PLANNER_MODEL="claude-haiku-5-5"
 rag ask "How long are Enterprise logs kept?" --mode adaptive --max-cost-usd 0.05
 ```
 
@@ -218,25 +219,27 @@ From `eval/results_financebench_offline/report.md` (15,415 vectors, `BAAI/bge-sm
 
 Paired bootstrap 95% CIs (5,000 resamples): `adaptive` beats `dense` by `+25.0` percentage points in complete coverage (`[+12.5%, +37.5%]`, 22 won / 4 lost / 46 tied) and `+28.5` percentage points in evidence recall (`[+16.0%, +40.3%]`, 27 won / 4 lost / 41 tied), and improves over the SEC-hardened `hybrid` baseline by `+6.9` percentage points in evidence recall (`[+0.0%, +14.6%]`, 10 won / 2 lost / 60 tied) at `1.399x` hybrid projected cost and `299.4 ms` warm p50 latency.
 
-#### 4b. Live OpenAI `gpt-4o-mini` Recorded-Cassette Benchmark (`eval/financebench_20_live30.jsonl`, N = 25 stratified)
+#### 4b. Live Recorded-Cassette Benchmarks (`eval/financebench_20_live30.jsonl`, N = 25 stratified)
 
-From `eval/results_financebench_live/report.md` (live OpenAI `gpt-4o-mini-2024-07-18`, 70 unique HTTP calls, 242,857 input tokens with 4,224 cached, 8,350 output tokens; exact billed spend `$0.0411` for the final cassette and `$0.0798` combined across the initial bug-discovery pass and final run, well inside the `$1.50` cap):
+Primary live run with **Claude Haiku 5.5** (`claude-haiku-5-5`, Anthropic Messages API with ephemeral system-prefix prompt caching and `output_config.effort = "low"`, from `eval/results_financebench_haiku55/report.md`: 74 unique HTTP calls, 393,317 input tokens with 43,873 cached = 11.15% KV-cache hit rate, 81,268 output tokens; exact billed spend `$0.7602` for the recorded cassette / `$0.8101` including 4 smoke calls, inside the `$1.50` cap):
 
-| Mode | Evidence recall | Complete coverage | Live supported accuracy | Citation validity | False answers | Mean live USD | Live cost ratio vs `hybrid` |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `dense` | 0.240 | 6/25 (24.0%) | 5/25 (20.0%) | 100.0% | 0.0% | $0.000517 | 1.000x |
-| `hybrid` | 0.580 | 13/25 (52.0%) | 6/25 (24.0%) | 100.0% | 0.0% | $0.000517 | 1.000x |
-| `adaptive` | 0.680 | 15/25 (60.0%) | 7/25 (28.0%) | 100.0% | 0.0% | $0.000746 | 1.443x |
+| Mode (`claude-haiku-5-5`) | Evidence recall | Complete coverage | Live supported accuracy | Citation validity | False answers | Mean live USD | Cost per correct USD | Live cost ratio vs `hybrid` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `dense` | 0.240 | 6/25 (24.0%) | 5/25 (20.0%) | 100.0% | 0.0% | $0.008222 | $0.0411 | 0.857x |
+| `hybrid` | 0.580 | 13/25 (52.0%) | 12/25 (48.0%) | 100.0% | 0.0% | $0.009590 | $0.0200 | 1.000x |
+| `adaptive` | 0.680 | 15/25 (60.0%) | 14/25 (56.0%) | 100.0% | 0.0% | $0.013219 | $0.0236 | 1.378x |
 
-On the 25 stratified SEC questions, `adaptive` beats `dense` by `+36.0` percentage points in complete evidence coverage (`95% CI [+12.0%, +60.0%]`, 11 won / 2 lost / 12 tied) and achieves `28.0%` strict verbatim-cited live accuracy (`100.0%` citation validity, `0.0%` false answers, `1.443x` `hybrid` live USD spend). Remaining misses on covered filings come primarily from split balance-sheet row blocks (where retrieving Current Assets without Current Liabilities causes `gpt-4o-mini` to abstain rather than fabricate a ratio) and small-model multi-step accounting errors.
+Paired bootstrap 95% CIs (5,000 resamples) with `claude-haiku-5-5`: `adaptive` beats `dense` by `+36.0` percentage points in complete coverage (`[+12.0%, +60.0%]`, 11 won / 2 lost / 12 tied) and **`+36.0` percentage points in live supported accuracy (`[+20.0%, +56.0%]`, 9 won / 0 lost / 16 tied)** while cutting cost per correct supported answer by 42.6% (`$0.0236` vs `$0.0411`). Against SEC-hardened `hybrid`, `adaptive` adds `+8.0` percentage points in live supported accuracy (3 fixed / 1 regressed / 21 tied) at `1.378x` hybrid live USD (inside the 1.5x target), converting 14 of 15 covered filings (93.3%) into verified verbatim-cited answers with 100.0% citation validity and 0.0% false answers.
 
-Replay the exact recorded live `gpt-4o-mini` run offline at `$0` with no API key (`94` cassette hits, `0` misses):
+Secondary budget comparison with **OpenAI `gpt-4o-mini`** (`gpt-4o-mini-2024-07-18`, from `eval/results_financebench_live/report.md`: 70 calls, `$0.0411` final cassette / `$0.0798` combined): `dense` 5/25 (20.0%, `$0.000517/q`), `hybrid` 6/25 (24.0%, `$0.000517/q`), `adaptive` 7/25 (28.0%, `$0.000746/q`, `1.443x` hybrid live USD, 100.0% citation validity). Switching the answer model from `gpt-4o-mini` to `claude-haiku-5-5` doubled `adaptive` live supported accuracy on identical 200-to-500-page SEC filings (`28.0%` to `56.0%`).
+
+Replay the exact recorded live `claude-haiku-5-5` run offline at `$0` with no API key (`94` cassette hits, `0` misses):
 
 ```bash
-RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_PLANNER_MODEL=gpt-4o-mini \
+RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_PLANNER_MODEL=claude-haiku-5-5 \
   rag eval --dataset ./eval/financebench_20_live30.jsonl \
   --db ./.rag/financebench/fb20.sqlite3 \
   --modes dense,hybrid,adaptive \
-  --replay-cassettes ./eval/results_financebench_live/live.cassette.jsonl \
+  --replay-cassettes ./eval/results_financebench_haiku55/live.cassette.jsonl \
   --out ./eval/results_financebench_replay
 ```

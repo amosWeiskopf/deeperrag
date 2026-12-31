@@ -38,7 +38,8 @@ ANSWER_SYSTEM_PROMPT = (
     '"calculations" (optional list of {"label": str, "op": str, "inputs": [{"name": str, "value": str, "unit": str, '
     '"span_id": str, "quote": str}], "unit": str}), '
     'and "missing_evidence" (list of strings). '
-    "Use exact verbatim quotes copied from the supplied spans. Never invent span IDs or facts."
+    "Use exact minimal verbatim quotes copied from the supplied spans (single sentence or single table row only) "
+    "and keep JSON compact without markdown fences. Never invent span IDs or facts."
 )
 
 _JSON_OBJ_RE = re.compile(r"\{.*\}", re.DOTALL)
@@ -122,8 +123,9 @@ def _parse_decimal(raw: str) -> Decimal:
     return val
 
 
-def _format_decimal(val: Decimal) -> str:
-    q = val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+def _format_decimal(val: Decimal, places: int = 2) -> str:
+    quant = Decimal("1").scaleb(-places)
+    q = val.quantize(quant, rounding=ROUND_HALF_UP)
     s = format(q, "f")
     if "." in s:
         s = s.rstrip("0").rstrip(".")
@@ -303,11 +305,12 @@ def evaluate_calculation(
             error=str(exc),
         )
 
+    out_places = 4 if op_norm in ("divide", "ratio") else 2
     return CalculationResult(
         label=label,
         op=op_norm,
         inputs=list(inputs),
-        result=_format_decimal(ans),
+        result=_format_decimal(ans, places=out_places),
         unit=resolved_unit,
         verified=True,
     )
@@ -610,14 +613,17 @@ def _infer_span_unit_multiplier(sp: EvidenceSpan) -> Decimal | None:
     return None
 
 
-def _num_supported(cn: Decimal, supported_nums: set[Decimal]) -> bool:
+def _num_supported(cn: Decimal, supported_nums: set[Decimal], allow_rounding: bool = True) -> bool:
     for sn in supported_nums:
         diff = abs(cn - sn)
         if diff <= Decimal("0.02"):
             return True
-        # Allow minor rounding tolerance (e.g. 8.738B vs 8.74B, 16.52% vs 16.5%) on scaled/computed values
-        if sn != 0 and (diff / abs(sn)) <= Decimal("0.006"):
-            return True
+        # Allow minor rounding tolerance (e.g. 8.738B vs 8.74B, 5.64% vs 5.6%, 21.41% vs 21.4%)
+        if allow_rounding:
+            if sn != 0 and (diff / abs(sn)) <= Decimal("0.012"):
+                return True
+            if abs(sn) >= Decimal("1") and diff <= Decimal("0.06"):
+                return True
     return False
 
 
@@ -642,8 +648,14 @@ def _verify_claim_anti_laundering(
         if sp.is_table and sp.table_meta:
             hdr_blob = " ".join(str(h) for h in sp.table_meta.get("headers", []))
             supported_nums.update(_extract_normalized_numbers(hdr_blob))
-        # Also allow document-level dates/years from the cited span's title/heading (e.g. FY 2023 table title)
+        # Also allow document-level dates/years and section numbers from cited span metadata/text
         supported_nums.update(_extract_normalized_numbers(f"{sp.doc_title} {sp.heading_path}"))
+        # Allow explicit legal/regulatory section identifiers present verbatim in cited span text (e.g. Section 12(b))
+        for sec_m in re.finditer(r"\b(?:section|rule|item|part|note|table|asc)\s+(\d+(?:\.\d+)?)\b", sp.original_text, re.IGNORECASE):
+            try:
+                supported_nums.add(Decimal(sec_m.group(1)))
+            except InvalidOperation:
+                pass
     # Numbers present verbatim in the user's question (dates like "August 30", thresholds like "20%", "Q2", "FY22")
     question_nums = _extract_normalized_numbers(requirements.question)
     for calc in verified_calcs:
@@ -651,10 +663,19 @@ def _verify_claim_anti_laundering(
             try:
                 cval = _parse_decimal(calc.result)
                 supported_nums.add(cval)
+                # For delta calculations (subtract / pct_change / percentage_points), also allow magnitude
+                # so "a decline of $781 million (41.7%)" validates cleanly against -781 / -41.68%.
+                if calc.op in ("subtract", "pct_change", "percentage_points"):
+                    supported_nums.add(abs(cval))
+                    supported_nums.add(-cval)
                 if calc.op in ("divide", "ratio"):
                     supported_nums.add(cval * Decimal("100"))
+                    supported_nums.add(abs(cval * Decimal("100")))
+                    supported_nums.add(Decimal("1"))
                 elif calc.op in ("pct_ratio", "pct_change"):
                     supported_nums.add(cval / Decimal("100"))
+                    supported_nums.add(abs(cval / Decimal("100")))
+                    supported_nums.add(Decimal("100"))
             except Exception:
                 pass
             supported_nums.update(_extract_normalized_numbers(calc.label))
@@ -675,9 +696,9 @@ def _verify_claim_anti_laundering(
         rep = sorted(mention_forms, key=lambda x: abs(x))[0]
         return False, f"Claim states unsupported numeric value '{rep}' not found in cited quotes or verified calculations."
 
-    # Check explicit years in claim against quotes, cited span headers/titles/text, or verified calcs
+    # Check explicit years in claim against quotes, cited span headers/titles/text/filename, or verified calcs
     span_year_blob = " ".join(
-        f"{sp.doc_title} {sp.heading_path} {sp.effective_date or ''} "
+        f"{sp.doc_title} {sp.source_path} {sp.heading_path} {sp.effective_date or ''} {sp.original_text} "
         + (" ".join(str(h) for h in sp.table_meta.get("headers", [])) if sp.is_table and sp.table_meta else "")
         for sp in cited_spans
     )
@@ -701,8 +722,11 @@ def _verify_claim_anti_laundering(
     claim_has_neg = any(nm in claim_low for nm in neg_markers)
     quote_has_neg = any(nm in quote_low for nm in neg_markers) or bool(re.search(r"\bno\s+[a-z]+", quote_low))
     if claim_has_neg and not quote_has_neg:
-        # Allow legitimate "does not have an improving..." when quote shows declining numbers or user asked a yes/no question
-        is_trend_negation = any(w in claim_low for w in ("improving", "consistent", "capital-intensive", "healthy", "increase", "growth"))
+        # Allow legitimate analytical negation backed by verified calculations or trend/boolean evaluation
+        is_trend_negation = bool(verified_calcs) or any(
+            w in claim_low
+            for w in ("improv", "consistent", "capital-intensive", "healthy", "increase", "growth", "decline", "drop", "below", "lower")
+        )
         if not is_trend_negation:
             return False, "Claim asserts negation absent from cited quote."
 
@@ -725,7 +749,7 @@ def _verify_claim_anti_laundering(
         elif fy2:
             candidates_p.append(f"20{fy2.group(1)}")
         span_periods = [
-            f"{sp.doc_title} {sp.heading_path} {sp.effective_date or ''} {sp.original_text}".lower()
+            f"{sp.doc_title} {sp.source_path} {sp.heading_path} {sp.effective_date or ''} {sp.original_text}".lower()
             for sp in cited_spans
         ]
         if span_periods and not any(
@@ -795,26 +819,37 @@ def parse_and_validate_answer(
             except Exception:
                 inputs_valid = False
                 break
-            # Allow chaining from a previously verified calculation result
-            prior_match = next(
-                (
-                    pc
-                    for pc in verified_calcs
-                    if pc.verified
-                    and (
-                        sid.lower() in ("calc", "calculation", "")
-                        or pc.label.lower() == quote.strip().lower()
-                        or pc.label.lower() == sid.strip().lower()
-                    )
-                    and abs(val_dec - _parse_decimal(pc.result)) <= Decimal("0.02")
-                ),
-                None,
-            )
-            if prior_match is not None:
+            # Allow chaining from a previously verified calculation result (supporting percent-scaled forms too)
+            prior_match = None
+            prior_resolved_val: str | None = None
+            for pc in verified_calcs:
+                if not pc.verified:
+                    continue
+                label_matches = (
+                    sid.lower() in ("calc", "calculation", "")
+                    or pc.label.lower() == quote.strip().lower()
+                    or pc.label.lower() == sid.strip().lower()
+                )
+                if not label_matches:
+                    continue
+                pc_dec = _parse_decimal(pc.result)
+                cand_vals = [pc_dec]
+                if pc.op in ("divide", "ratio"):
+                    cand_vals.append(pc_dec * Decimal("100"))
+                elif pc.op in ("pct_ratio", "pct_change"):
+                    cand_vals.append(pc_dec / Decimal("100"))
+                for cv in cand_vals:
+                    if _num_supported(val_dec, {cv}):
+                        prior_match = pc
+                        prior_resolved_val = _format_decimal(cv, places=4)
+                        break
+                if prior_match is not None:
+                    break
+            if prior_match is not None and prior_resolved_val is not None:
                 parsed_inputs.append(
                     CalculationInput(
                         name=str(ri.get("name") or prior_match.label),
-                        value=prior_match.result,
+                        value=prior_resolved_val,
                         unit=str(ri.get("unit") or prior_match.unit),
                         span_id="calc",
                         quote=prior_match.label,

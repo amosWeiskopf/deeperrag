@@ -49,8 +49,13 @@ def build_chat_model(config: AppConfig, token_counter: TokenCounter) -> ChatMode
             timeout_seconds=config.models.timeout_seconds,
         )
     if config.models.provider == "anthropic":
+        key_env = (
+            "ANTHROPIC_API_KEY"
+            if config.models.api_key_env == "OPENAI_API_KEY"
+            else config.models.api_key_env
+        )
         return AnthropicChatModel(
-            api_key_env=config.models.api_key_env,
+            api_key_env=key_env,
             timeout_seconds=config.models.timeout_seconds,
         )
     return OfflineTestChatModel(token_counter=token_counter)

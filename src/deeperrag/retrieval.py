@@ -17,6 +17,7 @@ from deeperrag.query_enhance import (
     expand_query_with_glossary,
     infer_heading_intents,
     infer_statement_targets,
+    score_statement_span,
 )
 from deeperrag.models import (
     EvidenceCheckResult,
@@ -374,6 +375,30 @@ def pack_original_spans(
         sp for sp in by_id.values() if not sp.source_channel.startswith("traversal")
     ]
     initial_ranked.sort(key=lambda s: (-(s.rerank_score or 0.0), -s.rrf_score, s.span_id))
+
+    # On adaptive/deep financial-statement queries, complete every matched primary statement table
+    # (balance sheet / income / cash flow) across its sibling row blocks (up to 4 blocks) so the
+    # answer model never receives Assets without Liabilities or Operating Cash Flow without CapEx.
+    if store is not None and mode in ("adaptive", "adaptive_no_planner", "deep"):
+        q_stmt_targets = infer_statement_targets(requirements.question)
+        if q_stmt_targets:
+            stmt_seed_pool = list(selected) + [
+                sp for sp in ordered_all if sp.source_channel == "traversal:statement_lookup"
+            ] + list(initial_ranked[:8])
+            completed_tables: set[str] = set()
+            for sp in stmt_seed_pool:
+                if (
+                    sp.is_table
+                    and sp.table_id
+                    and sp.table_id not in completed_tables
+                    and any(score_statement_span(sp, st) >= 3.0 for st in q_stmt_targets)
+                ):
+                    completed_tables.add(sp.table_id)
+                    for sib in store.get_table_sibling_spans(sp.table_id, scope)[:4]:
+                        if sib.span_id not in selected_ids:
+                            try_add(sib)
+                    if len(completed_tables) >= 2:
+                        break
 
     # Elastic fast-path packing: on clean direct adaptive fast-path hits, avoid padding with distractors
     required_slots = [s for s in requirements.slots if s.required]

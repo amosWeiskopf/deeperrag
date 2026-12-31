@@ -170,9 +170,14 @@ class AnthropicChatModel:
         payload: dict[str, Any] = {
             "model": model,
             "max_tokens": max_output_tokens,
-            "temperature": temperature,
             "messages": user_messages,
         }
+        # Claude 5.x models deprecate `temperature` and default to high thinking effort;
+        # set explicit `output_config.effort = "low"` for fast, bounded JSON grounding.
+        if re.search(r"claude-[a-z]+-5(?:[.-]|$)", model, re.IGNORECASE):
+            payload["output_config"] = {"effort": "low"}
+        else:
+            payload["temperature"] = temperature
         if system_parts:
             payload["system"] = [
                 {
@@ -193,6 +198,9 @@ class AnthropicChatModel:
         client = self._client or httpx.Client(timeout=self._timeout)
         try:
             resp = client.post(f"{self._base_url}/v1/messages", headers=headers, json=payload)
+            if resp.status_code == 400 and "temperature" in payload and "temperature" in (resp.text or "").lower():
+                payload.pop("temperature", None)
+                resp = client.post(f"{self._base_url}/v1/messages", headers=headers, json=payload)
             _check_http_overflow(resp)
             resp.raise_for_status()
             data = resp.json()

@@ -128,7 +128,7 @@ class BudgetConfig(BaseModel):
     planner_max_input_tokens: int = 800
     planner_max_output_tokens: int = 128
     answer_max_calls: int = 1
-    answer_max_output_tokens: int = 768
+    answer_max_output_tokens: int = 2560
     total_generation_input_tokens: int = 8000
     deadline_seconds: float = 30.0
     max_cost_usd: float | None = None
@@ -140,7 +140,7 @@ class ModelsConfig(BaseModel):
     planner_model: str = "gpt-4o-mini"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str = "OPENAI_API_KEY"
-    timeout_seconds: float = 25.0
+    timeout_seconds: float = 45.0
     temperature: float = 0.0
     max_retries: int = 1
 
@@ -161,6 +161,15 @@ def default_pricing_table() -> dict[str, ModelPricing]:
         ),
         "gpt-4.1-nano": ModelPricing(
             input_per_1m=0.10, cached_input_per_1m=0.025, output_per_1m=0.40
+        ),
+        "claude-haiku-5-5": ModelPricing(
+            input_per_1m=1.00, cached_input_per_1m=0.10, output_per_1m=5.00
+        ),
+        "claude-haiku-4-5-20251001": ModelPricing(
+            input_per_1m=1.00, cached_input_per_1m=0.10, output_per_1m=5.00
+        ),
+        "claude-sonnet-5-6": ModelPricing(
+            input_per_1m=3.00, cached_input_per_1m=0.30, output_per_1m=15.00
         ),
         "claude-3-5-haiku-latest": ModelPricing(
             input_per_1m=0.80, cached_input_per_1m=0.08, output_per_1m=4.00

@@ -359,17 +359,25 @@ def expand_locally(
                 if not scored_cands and best_existing >= 2.0:
                     continue
                 picked_nids: list[str] = []
+                picked_table_ids: list[str] = []
                 picked_pages: set[tuple[str, int | None]] = set()
                 for _, _, sp0 in scored_cands:
                     if sp0.node_id in picked_nids:
                         continue
-                    # Pick up to 2 spans from the best matching primary statement (same page)
                     if len(picked_pages) >= 1 and (sp0.doc_id, sp0.start_page) not in picked_pages and len(picked_nids) >= 1:
                         continue
                     picked_nids.append(sp0.node_id)
                     picked_pages.add((sp0.doc_id, sp0.start_page))
+                    if sp0.is_table and sp0.table_id and sp0.table_id not in picked_table_ids:
+                        picked_table_ids.append(sp0.table_id)
                     if len(picked_nids) >= 2:
                         break
+                # Fetch ALL sibling row blocks of the top matched primary financial statement table
+                # (up to 4 blocks) so balance sheets / cash-flow statements are never truncated mid-statement.
+                for tid in picked_table_ids[:1]:
+                    for sib in store.get_table_sibling_spans(tid, scope)[:4]:
+                        if sib.node_id not in picked_nids and len(picked_nids) < 4:
+                            picked_nids.append(sib.node_id)
                 if not picked_nids and best_existing < 2.0:
                     # Fallback to hybrid search if SQL table scan found nothing
                     st_hits = navigator.search_nodes(
