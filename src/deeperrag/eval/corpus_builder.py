@@ -55,7 +55,7 @@ def _draw_pdf_table(
     return y
 
 
-def _add_running_margins(page: pymupdf.Page, header_text: str, printed_label: str) -> None:
+def _add_running_margins(page: SimplePdfPage, header_text: str, printed_label: str) -> None:
     page.insert_text((54, 28), header_text, fontsize=8.5, fontname="helv", color=(0.45, 0.45, 0.45))
     page.insert_text(
         (54, page.rect.height - 24),
