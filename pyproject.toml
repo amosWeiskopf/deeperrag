@@ -66,6 +66,15 @@ rag = "deeperrag.cli:main"
 [tool.hatch.build.targets.wheel]
 packages = ["src/deeperrag"]
 
+[tool.hatch.build.targets.sdist]
+exclude = [
+    "/eval/financebench_20_all.jsonl",
+    "/eval/financebench_20_live30.jsonl",
+    "/eval/results_financebench_*",
+    "/eval/results_baselines_haiku55",
+    "/.rag",
+]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
