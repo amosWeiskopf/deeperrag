@@ -22,9 +22,14 @@ from deeperrag.models import (
 )
 from deeperrag.providers.base import ChatMessage, ChatModel, Embedder
 from deeperrag.query_enhance import (
+    OUTLINE_TOPIC_CUES,
     STATEMENT_SEARCH_QUERIES,
     STATEMENT_TARGETS,
+    infer_outline_topics,
     infer_statement_targets,
+    is_comparative_or_breakdown_query,
+    score_outline_node,
+    score_statement_group,
     score_statement_span,
 )
 from deeperrag.retrieval import reciprocal_rank_fusion
@@ -226,6 +231,7 @@ def expand_locally(
 
     current_gaps = list(initial_gaps)
     trav_cfg = config.traversal
+    outline_descent_ran = False
 
     def fetch_node_leaves(target_node_id: str, reason_tag: str) -> int:
         """Resolves a target node (section, table, or leaf) into verbatim spans within node-read budget."""
@@ -311,74 +317,88 @@ def expand_locally(
             elif gap.gap_type == GapType.MISSING_DEFINITION and gap.target_node_id:
                 added_this_round += fetch_node_leaves(gap.target_node_id, "definition")
 
-        # Priority 1b: Targeted primary SEC financial statement lookup (runs BEFORE split-table expansion
-        # so broad MD&A table siblings can never starve primary balance sheet / income / cash-flow retrieval).
+        # Priority 1b: Targeted primary SEC financial statement lookup (scores whole multi-block tables
+        # so statement blocks carrying D&A or Liabilities are always fetched completely).
+        candidate_doc_ids: list[str] = []
+        if scope is not None and scope.doc_ids:
+            candidate_doc_ids = list(scope.doc_ids[:2])
+        elif routed_doc_ids:
+            candidate_doc_ids = list(routed_doc_ids[:2])
+        else:
+            seen_d: list[str] = []
+            for ev in initial_evidence[:8]:
+                if ev.doc_id not in seen_d:
+                    seen_d.append(ev.doc_id)
+            candidate_doc_ids = seen_d[:2]
+        primary_doc_id = candidate_doc_ids[0] if candidate_doc_ids else None
+
         stmt_targets = infer_statement_targets(question)
         if stmt_targets and budget.remaining_node_reads() > 0:
-            candidate_doc_ids: list[str] = []
-            if scope is not None and scope.doc_ids:
-                candidate_doc_ids = list(scope.doc_ids[:2])
-            elif routed_doc_ids:
-                candidate_doc_ids = list(routed_doc_ids[:2])
-            else:
-                seen_d: list[str] = []
-                for ev in initial_evidence[:8]:
-                    if ev.doc_id not in seen_d:
-                        seen_d.append(ev.doc_id)
-                candidate_doc_ids = seen_d[:2]
-
             need_cover = "cover_securities" in stmt_targets
             table_pool = (
                 store.list_statement_candidate_spans(
-                    candidate_doc_ids, scope=scope, include_cover=need_cover, limit_per_doc=400
+                    candidate_doc_ids, scope=scope, include_cover=need_cover, limit_per_doc=1500
                 )
                 if candidate_doc_ids
                 else []
             )
-            primary_doc_id = candidate_doc_ids[0] if candidate_doc_ids else None
+            pool_groups: dict[str, list[EvidenceSpan]] = {}
+            for sp0 in table_pool:
+                if sp0.is_table and sp0.table_id:
+                    pool_groups.setdefault(sp0.table_id, []).append(sp0)
+                elif need_cover and sp0.start_page == 1:
+                    pool_groups[f"cover:{sp0.span_id}"] = [sp0]
+
+            existing_groups: dict[str, list[EvidenceSpan]] = {}
+            for ev in evidence_by_span.values():
+                if ev.is_table and ev.table_id:
+                    existing_groups.setdefault(ev.table_id, []).append(ev)
+                elif need_cover and ev.start_page == 1:
+                    existing_groups[f"cover:{ev.span_id}"] = [ev]
+
             for st_key in stmt_targets[:3]:
                 if budget.remaining_node_reads() <= 0:
                     break
-                best_existing = max(
-                    (score_statement_span(ev, st_key) for ev in evidence_by_span.values()),
+                min_req = 2.0 if st_key == "cover_securities" else 3.5
+                best_existing_score = max(
+                    (score_statement_group(grp, st_key) for grp in existing_groups.values()),
                     default=0.0,
                 )
-                scored_cands: list[tuple[float, float, EvidenceSpan]] = []
-                for sp0 in table_pool:
-                    if sp0.node_id in visited_nodes:
+                scored_groups: list[tuple[float, float, str, list[EvidenceSpan]]] = []
+                for gkey, grp in pool_groups.items():
+                    if st_key == "cover_securities" and not gkey.startswith("cover:"):
                         continue
-                    sc = score_statement_span(sp0, st_key)
-                    if sc >= 2.0:
-                        # Strongly prefer Rank #1 routed document over secondary candidate docs
-                        doc_rank_bonus = 2.0 if (primary_doc_id and sp0.doc_id == primary_doc_id) else 0.0
-                        scored_cands.append((sc + doc_rank_bonus, sc, sp0))
-                scored_cands.sort(key=lambda item: (-item[0], item[2].order_index))
-                # Only skip if we ALREADY have a primary statement at least as strong as the best pool hit
-                if scored_cands and best_existing >= max(4.0, scored_cands[0][1]):
-                    continue
-                if not scored_cands and best_existing >= 2.0:
-                    continue
+                    if st_key != "cover_securities" and gkey.startswith("cover:"):
+                        continue
+                    grp_sorted = sorted(grp, key=lambda s: s.order_index)
+                    raw_sc = score_statement_group(grp_sorted, st_key)
+                    if raw_sc >= min_req:
+                        doc_rank_bonus = (
+                            2.0 if (primary_doc_id and grp_sorted[0].doc_id == primary_doc_id) else 0.0
+                        )
+                        scored_groups.append((raw_sc + doc_rank_bonus, raw_sc, gkey, grp_sorted))
+                scored_groups.sort(key=lambda item: (-item[0], item[3][0].order_index))
+
                 picked_nids: list[str] = []
-                picked_table_ids: list[str] = []
-                picked_pages: set[tuple[str, int | None]] = set()
-                for _, _, sp0 in scored_cands:
-                    if sp0.node_id in picked_nids:
-                        continue
-                    if len(picked_pages) >= 1 and (sp0.doc_id, sp0.start_page) not in picked_pages and len(picked_nids) >= 1:
-                        continue
-                    picked_nids.append(sp0.node_id)
-                    picked_pages.add((sp0.doc_id, sp0.start_page))
-                    if sp0.is_table and sp0.table_id and sp0.table_id not in picked_table_ids:
-                        picked_table_ids.append(sp0.table_id)
-                    if len(picked_nids) >= 2:
-                        break
-                # Fetch ALL sibling row blocks of the top matched primary financial statement table
-                # (up to 4 blocks) so balance sheets / cash-flow statements are never truncated mid-statement.
-                for tid in picked_table_ids[:1]:
-                    for sib in store.get_table_sibling_spans(tid, scope)[:4]:
-                        if sib.node_id not in picked_nids and len(picked_nids) < 4:
-                            picked_nids.append(sib.node_id)
-                if not picked_nids and best_existing < 2.0:
+                if scored_groups:
+                    _, top_raw, top_gkey, top_grp = scored_groups[0]
+                    if top_gkey.startswith("cover:"):
+                        for _, _, _, cgrp in scored_groups[:2]:
+                            nid = cgrp[0].node_id
+                            if nid not in visited_nodes and nid not in picked_nids:
+                                picked_nids.append(nid)
+                    else:
+                        # Fetch ALL unvisited sibling row blocks (up to 8 blocks) of the top statement table,
+                        # even if 1 or 2 blocks were already present in initial evidence.
+                        sibs = store.get_table_sibling_spans(top_gkey, scope)[:8]
+                        unvisited_sibs = [s.node_id for s in sibs if s.node_id not in visited_nodes]
+                        if unvisited_sibs:
+                            picked_nids.extend(unvisited_sibs)
+                        elif best_existing_score < top_raw:
+                            for s in top_grp[:8]:
+                                if s.node_id not in visited_nodes and s.node_id not in picked_nids:
+                                    picked_nids.append(s.node_id)
+                elif best_existing_score < 2.0:
                     # Fallback to hybrid search if SQL table scan found nothing
                     st_hits = navigator.search_nodes(
                         STATEMENT_SEARCH_QUERIES[st_key], scope, k=6, node_types={"leaf"}
@@ -392,19 +412,24 @@ def expand_locally(
                             if len(picked_nids) >= 2:
                                 break
                 for nid in picked_nids:
+                    if budget.remaining_node_reads() <= 0:
+                        break
                     added_this_round += fetch_node_leaves(nid, "statement_lookup")
 
-        # Priority 1c: Split-table siblings and boundary continuations (strictly bounded so they never starve budget)
+        # Priority 1c: Split-table siblings and boundary continuations
+        is_comp_q = is_comparative_or_breakdown_query(question)
+        max_sib_reads_round = 8 if is_comp_q else 4
+        max_sibs_per_table = 6 if is_comp_q else 2
         table_sib_reads_this_round = 0
         for gap in current_gaps:
-            if budget.remaining_node_reads() <= 0 or table_sib_reads_this_round >= 4:
+            if budget.remaining_node_reads() <= 0 or table_sib_reads_this_round >= max_sib_reads_round:
                 break
             if gap.gap_type == GapType.INCOMPLETE_TABLE_OR_BOUNDARY:
                 if gap.target_node_id:
                     got = fetch_node_leaves(gap.target_node_id, gap.reason_code)
                     added_this_round += got
                     table_sib_reads_this_round += got
-                if gap.source_node_id and table_sib_reads_this_round < 4:
+                if gap.source_node_id and table_sib_reads_this_round < max_sib_reads_round:
                     src_spans = store.get_evidence_spans_for_nodes([gap.source_node_id], scope).get(
                         gap.source_node_id, []
                     )
@@ -412,18 +437,158 @@ def expand_locally(
                     for ssp in src_spans:
                         if ssp.is_table and ssp.table_id:
                             for sib in store.get_table_sibling_spans(ssp.table_id, scope):
-                                if sibs_for_table >= 2 or table_sib_reads_this_round >= 4 or budget.remaining_node_reads() <= 0:
+                                if (
+                                    sibs_for_table >= max_sibs_per_table
+                                    or table_sib_reads_this_round >= max_sib_reads_round
+                                    or budget.remaining_node_reads() <= 0
+                                ):
                                     break
                                 got = fetch_node_leaves(sib.node_id, "table_sibling")
                                 added_this_round += got
                                 sibs_for_table += got
                                 table_sib_reads_this_round += got
 
+        # Priority 1d: Zero-LLM hierarchical outline descent for deep multi-page footnotes and breakdowns
+        outline_topics = infer_outline_topics(question)
+        wants_outline = (
+            not outline_descent_ran
+            and bool(candidate_doc_ids)
+            and budget.remaining_node_reads() > 0
+            and (
+                (
+                    bool(outline_topics)
+                    and any(
+                        g.reason_code in ("missing_section_outline", "weak_or_flat_ranking")
+                        or g.gap_type == GapType.MISSING_SLOT
+                        for g in current_gaps
+                    )
+                )
+                or (force_deep and bool(outline_topics))
+            )
+        )
+        if wants_outline:
+            outline_descent_ran = True
+            outline_nodes = store.list_document_outline_nodes(
+                candidate_doc_ids[:2], scope=scope, limit_per_doc=350
+            )
+            scored_outline: list[tuple[float, NodeMeta]] = []
+            for onode in outline_nodes:
+                sc = score_outline_node(
+                    onode.title, onode.heading_path, onode.summary, question, outline_topics
+                )
+                if sc >= 4.0:
+                    if primary_doc_id and onode.doc_id == primary_doc_id:
+                        sc += 2.0
+                    if is_comp_q and onode.node_type == "table":
+                        sc += 1.5
+                    scored_outline.append((sc, onode))
+            scored_outline.sort(key=lambda item: (-item[0], item[1].order_index))
+
+            # Deduplicate overlapping parent/child outline picks to explore up to 3 distinct sections/tables
+            chosen_outline: list[NodeMeta] = []
+            chosen_ids: set[str] = set()
+            for _, onode in scored_outline:
+                if onode.parent_id in chosen_ids:
+                    continue
+                chosen_outline.append(onode)
+                chosen_ids.add(onode.node_id)
+                if len(chosen_outline) >= 3:
+                    break
+
+            q_salient = {
+                w
+                for w in re.findall(r"[^\W_]+", question.lower())
+                if len(w) >= 4
+                and w not in {"what", "which", "does", "have", "from", "with", "that", "this", "between", "based", "fiscal", "year", "company"}
+            }
+            topic_kws_flat: list[str] = []
+            for tp in outline_topics:
+                spec = OUTLINE_TOPIC_CUES.get(tp)
+                if spec:
+                    topic_kws_flat.extend(spec[1])
+
+            outline_reads_used = 0
+            outline_reads_cap = 8
+            for onode in chosen_outline:
+                if budget.remaining_node_reads() <= 0 or outline_reads_used >= outline_reads_cap:
+                    break
+                if onode.node_type == "table":
+                    leaves = store.get_descendant_leaves(onode.node_id, scope, limit=8)
+                    for lm in leaves[:6]:
+                        if budget.remaining_node_reads() <= 0 or outline_reads_used >= outline_reads_cap:
+                            break
+                        got = fetch_node_leaves(lm.node_id, "outline_descent")
+                        added_this_round += got
+                        outline_reads_used += got
+                    continue
+
+                leaves = store.get_descendant_leaves(onode.node_id, scope, limit=16)
+                leaf_ids = [lm.node_id for lm in leaves if lm.node_id not in visited_nodes]
+                if not leaf_ids:
+                    continue
+                spans_map = store.get_evidence_spans_for_nodes(leaf_ids, scope)
+                ranked_leaves: list[tuple[float, int, str]] = []
+                for idx_l, lid in enumerate(leaf_ids):
+                    lsps = spans_map.get(lid, [])
+                    if not lsps:
+                        continue
+                    txt_low = f"{lsps[0].heading_path} {lsps[0].original_text}".lower()
+                    l_score = sum(1.5 for qw in q_salient if qw in txt_low)
+                    l_score += sum(0.8 for kw in topic_kws_flat if kw in txt_low)
+                    if is_comp_q and lsps[0].is_table:
+                        l_score += 2.0
+                    # Slight preference for section opening / summary paragraphs
+                    if idx_l < 2:
+                        l_score += 0.5
+                    ranked_leaves.append((l_score, idx_l, lid))
+                ranked_leaves.sort(key=lambda item: (-item[0], item[1]))
+                for _, _, lid in ranked_leaves[:3]:
+                    if budget.remaining_node_reads() <= 0 or outline_reads_used >= outline_reads_cap:
+                        break
+                    got = fetch_node_leaves(lid, "outline_descent")
+                    added_this_round += got
+                    outline_reads_used += got
+
+            # Zero-LLM FTS5 topic-section fallback when a PDF lacks granular outline headings
+            if outline_reads_used < 3 and budget.remaining_node_reads() > 0:
+                doc_scope = ScopeFilter(
+                    doc_ids=candidate_doc_ids[:2],
+                    path_prefix=scope.path_prefix if scope else None,
+                    tags=scope.tags if scope else None,
+                    revisions=scope.revisions if scope else None,
+                )
+                for tp in outline_topics[:2]:
+                    if budget.remaining_node_reads() <= 0 or outline_reads_used >= outline_reads_cap:
+                        break
+                    spec = OUTLINE_TOPIC_CUES.get(tp)
+                    if not spec:
+                        continue
+                    topic_q = " ".join(list(spec[1][:5]) + sorted(q_salient)[:4])
+                    bm25_hits = store.search_bm25_nodes(topic_q, doc_scope, {"leaf"}, top_k=10)
+                    # Prefer Rank #1 routed document when multiple candidate docs exist
+                    ordered_hits: list[tuple[int, int, str]] = []
+                    for r_idx, (nid, _) in enumerate(bm25_hits):
+                        if nid in visited_nodes:
+                            continue
+                        m_meta = store.get_node_meta(nid, doc_scope)
+                        if m_meta is None:
+                            continue
+                        doc_pref = 0 if (primary_doc_id and m_meta.doc_id == primary_doc_id) else 1
+                        ordered_hits.append((doc_pref, r_idx, nid))
+                    ordered_hits.sort()
+                    for _, _, nid in ordered_hits[:3]:
+                        if budget.remaining_node_reads() <= 0 or outline_reads_used >= outline_reads_cap:
+                            break
+                        got = fetch_node_leaves(nid, "outline_descent")
+                        added_this_round += got
+                        outline_reads_used += got
+
         # Priority 2: Targeted sub-queries for missing slots / comparison operands (bounded for low latency)
         missing_slot_gaps = [
             g
             for g in current_gaps
-            if g.gap_type == GapType.MISSING_SLOT and g.reason_code != "missing_statement"
+            if g.gap_type == GapType.MISSING_SLOT
+            and g.reason_code not in ("missing_statement", "missing_section_outline")
         ]
         for mg in missing_slot_gaps[:2]:
             if budget.remaining_node_reads() <= 0:

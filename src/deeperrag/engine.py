@@ -36,7 +36,11 @@ from deeperrag.providers import (
     build_embedder,
     build_reranker,
 )
-from deeperrag.query_enhance import expand_query_with_glossary
+from deeperrag.query_enhance import (
+    expand_query_with_glossary,
+    infer_outline_topics,
+    infer_statement_targets,
+)
 from deeperrag.retrieval import pack_original_spans, retrieve_initial_leaves
 from deeperrag.routing import analyze_query, check_evidence
 from deeperrag.store import IndexStore
@@ -191,8 +195,16 @@ class AdaptiveRAGEngine:
         )
 
         # Skip pointless traversal if the only gap is an already-known missing index target with nothing to traverse
+        # (never suppress escalation on multi-page filings that target primary statements or outline topics).
+        is_multipage_initial = any(
+            (ev.start_page or 0) >= 8 for ev in initial_evidence[:check_window_k]
+        )
+        has_multipage_targets = is_multipage_initial and (
+            bool(infer_statement_targets(question)) or bool(infer_outline_topics(question))
+        )
         only_unresolvable_missing_target = (
             bool(initial_check.gaps)
+            and not has_multipage_targets
             and all(
                 g.gap_type.value == "UNRESOLVED_REFERENCE" and g.target_node_id is None
                 for g in initial_check.gaps

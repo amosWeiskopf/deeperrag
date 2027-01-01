@@ -79,7 +79,7 @@ max_boundary_sentences = 2
 
 [traversal]
 max_rounds = 2
-max_additional_node_reads = 12
+max_additional_node_reads = 22
 search_nodes_k = 6
 children_limit = 6
 neighbor_radius = 1
@@ -91,15 +91,15 @@ max_bridging_clues = 3
 
 [budget]
 fast_context_tokens = 3000
-expanded_context_tokens = 6000
+expanded_context_tokens = 6500
 max_rounds = 2
-max_additional_node_reads = 12
+max_additional_node_reads = 22
 planner_max_calls = 1
 planner_max_input_tokens = 800
 planner_max_output_tokens = 128
 answer_max_calls = 1
-answer_max_output_tokens = 2560
-total_generation_input_tokens = 8000
+answer_max_output_tokens = 3600
+total_generation_input_tokens = 9500
 deadline_seconds = 30.0
 # Set to a positive number to enforce a hard per-request dollar ceiling.
 max_cost_usd = 0.0

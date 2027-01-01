@@ -32,8 +32,13 @@ _HEADING_PATTERN_RE = re.compile(
     r"Rider\s+[A-Z0-9]+(?:\s*[:.\-]\s*.*)?|"
     r"Section\s+\d+(?:\.\d+)*(?:\s*[:.\-]\s*.*)?|"
     r"Article\s+[IVX0-9]+(?:\s*[:.\-]\s*.*)?|"
+    r"Part\s+[IVX0-9]+(?:\s*[:.\-]\s*.*)?|"
+    r"Item\s+\d+[A-Z]?(?:\s*[:.\-]\s*.*)?|"
+    r"Note\s+\d+(?:\s*[:.\-|]\s*.*)?|"
+    r"Consolidated\s+(?:Balance\s+Sheets?|Statements?\s+of\s+[A-Za-z ,&]+)|"
     r"\d+(?:\.\d+){0,2}\s+[A-Z][^\n]{2,80}"
-    r")$"
+    r")$",
+    re.IGNORECASE,
 )
 _UNIT_LINE_RE = re.compile(
     r"(\(\s*\$?\s*(?:in\s+)?(?:thousands|millions|billions|%|usd|eur|gbp|bps)[^)]*\)|units?\s*:\s*[^\n]+)",
@@ -123,7 +128,8 @@ def _words_to_styled_lines(
     curr: list[RawWord] = [kept[0]]
     curr_y = kept[0].y1
     for w in kept[1:]:
-        if abs(w.y1 - curr_y) <= max(4.0, 0.50 * w.font_size):
+        eff_h = min(w.font_size, max(6.0, (w.y1 - w.y0) * 1.6))
+        if abs(w.y1 - curr_y) <= max(4.0, 0.50 * eff_h):
             curr.append(w)
         else:
             curr.sort(key=lambda item: item.x0)
@@ -431,10 +437,28 @@ def parse_pdf(
                     flush_paragraph()
                     caption = str(item.get("caption") or "")
                     units = str(item.get("units") or "")
-                    if not caption and blocks and blocks[-1].kind == "paragraph" and len(blocks[-1].text) <= 180:
+                    caption_is_only_meta = (
+                        not caption
+                        or bool(
+                            re.fullmatch(
+                                r"(?:\s*\([^)]{1,45}\)\s*|\s*\|\s*|\s*(?:unaudited|audited|dollars in \w+|in \w+)\s*)+",
+                                caption,
+                                re.IGNORECASE,
+                            )
+                        )
+                    )
+                    if caption_is_only_meta and blocks and blocks[-1].kind in ("paragraph", "heading") and len(blocks[-1].text) <= 220:
                         prev_t = blocks[-1].text
-                        if re.search(r"\b(table|schedule|summary|financial|revenue|statement)\b", prev_t, re.I) or _UNIT_LINE_RE.search(prev_t):
-                            caption = prev_t
+                        if (
+                            blocks[-1].kind == "heading"
+                            or re.search(
+                                r"\b(table|schedule|summary|financial|revenue|statement|supplemental|ebitda|ebitdar|segment|balance|cash flow|operations|income)\b",
+                                prev_t,
+                                re.I,
+                            )
+                            or _UNIT_LINE_RE.search(prev_t)
+                        ):
+                            caption = f"{prev_t} | {caption}".strip(" |") if caption else prev_t
                             um = _UNIT_LINE_RE.search(prev_t)
                             if um and not units:
                                 units = um.group(1).strip()
@@ -492,21 +516,34 @@ def parse_pdf(
                     continue
 
                 # Determine if line is a heading via TOC, font size, bold, or heading regex
-                norm_t = text.lower()
+                clean_heading_text = text.replace("\xa0", " ").strip()
+                norm_t = clean_heading_text.lower()
                 heading_level = 0
                 if norm_t in toc_entries:
                     heading_level = max(1, min(3, toc_entries[norm_t]))
                 elif (
-                    len(text) <= 110
-                    and not text.endswith(".")
+                    len(clean_heading_text) <= 115
+                    and not clean_heading_text.endswith(".")
                     and (
                         item["font_size"] >= median_font * 1.25
                         or (item["font_size"] >= median_font * 1.12 and item["bold"])
                     )
                 ):
                     heading_level = 1 if item["font_size"] >= median_font * 1.40 else 2
-                elif len(text) <= 100 and _HEADING_PATTERN_RE.match(text) and (item["bold"] or item["font_size"] >= median_font):
-                    heading_level = 1 if re.match(r"^(Appendix|Exhibit|Annex|Schedule|Article|Amendment|Rider)\b", text, re.I) else 2
+                elif (
+                    len(clean_heading_text) <= 115
+                    and _HEADING_PATTERN_RE.match(clean_heading_text)
+                    and (item["bold"] or item["font_size"] >= median_font)
+                ):
+                    heading_level = (
+                        1
+                        if re.match(
+                            r"^(Appendix|Exhibit|Annex|Schedule|Article|Amendment|Rider|Part|Item)\b",
+                            clean_heading_text,
+                            re.I,
+                        )
+                        else 2
+                    )
 
                 if heading_level > 0:
                     flush_paragraph()

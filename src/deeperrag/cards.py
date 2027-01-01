@@ -169,6 +169,45 @@ def _extract_query_quarters_and_forms(query: str) -> tuple[set[str], set[str]]:
     return quarters, forms
 
 
+_ENTITY_ALIAS_SKIP = frozenset(
+    {
+        "inc", "incorporated", "corp", "corporation", "company", "co", "llc", "ltd",
+        "limited", "plc", "group", "holdings", "holding", "form", "10k", "10q", "8k",
+        "report", "annual", "quarterly", "filing", "filed", "for", "the", "of", "and",
+        "united", "states", "sec", "exhibit", "earnings", "release", "subsidiaries",
+        "subsidiary", "companies",
+    }
+)
+
+
+def _generate_entity_aliases(text: str) -> set[str]:
+    """Generates general acronyms and 2+2 portmanteaus from multi-word entity names (e.g. American Express -> amex, Johnson & Johnson -> jnj)."""
+    aliases: set[str] = set()
+    # Handle "Word1 & Word2" / "Word1 and Word2" initialisms (e.g., Johnson & Johnson -> jnj)
+    for m in re.finditer(r"\b([A-Za-z]{3,})\s*(?:&|\band\b)\s*([A-Za-z]{3,})\b", text, re.IGNORECASE):
+        w1, w2 = m.group(1).lower(), m.group(2).lower()
+        if w1 not in _ENTITY_ALIAS_SKIP and w2 not in _ENTITY_ALIAS_SKIP:
+            aliases.add(f"{w1[0]}n{w2[0]}")
+            aliases.add(f"{w1[0]}{w2[0]}")
+    # Extract contiguous entity word sequences from title / filename
+    words = [
+        w.lower()
+        for w in _WORD_PARTS_RE.findall(text)
+        if w.isalpha() and len(w) >= 2 and w.lower() not in _ENTITY_ALIAS_SKIP
+    ]
+    if len(words) >= 2:
+        for i in range(len(words) - 1):
+            w1, w2 = words[i], words[i + 1]
+            aliases.add(w1 + w2)
+            if len(w1) >= 4 and len(w2) >= 4:
+                aliases.add(w1[:2] + w2[:2])
+        if 2 <= len(words) <= 4:
+            acr = "".join(w[0] for w in words)
+            if len(acr) >= 3:
+                aliases.add(acr)
+    return aliases
+
+
 def rank_document_cards(
     query: str,
     cards: Sequence[DocumentCard],
@@ -190,7 +229,12 @@ def rank_document_cards(
     card_primary_years: dict[str, set[int]] = {}
     card_meta_low: dict[str, str] = {}
     for c in cards:
-        card_tokens[c.doc_id] = set(_WORD_PARTS_RE.findall(c.card_text.lower()))
+        toks = set(_WORD_PARTS_RE.findall(c.card_text.lower()))
+        # Enrich card vocabulary with general entity acronyms / portmanteaus from title, filename, and cover header
+        toks.update(_generate_entity_aliases(c.title))
+        toks.update(_generate_entity_aliases(c.filename_words))
+        toks.update(_generate_entity_aliases(c.cover_text[:400]))
+        card_tokens[c.doc_id] = toks
         # Prefer filename year (e.g. 3M_2022_10K -> 2022) over PDF title filing date (e.g. filed 02/08/2023)
         fn_years = set(extract_years(c.filename_words))
         prim = fn_years if fn_years else (set(extract_years(c.title)) or set(c.covered_years))
@@ -227,13 +271,15 @@ def rank_document_cards(
 
         n_score = (matched_idf / total_idf) if total_idf > 1e-9 else 0.0
 
-        # Distinguish primary filing year (1.0 weight) from comparative prior-year cover mentions (0.35)
+        # Distinguish primary filing year (1.0 weight) from comparative prior-year cover mentions (0.35).
+        # On multi-year comparative queries (e.g. FY20 vs FY21), the filing for the latest queried year
+        # owns the full comparative financial statements and earns full primary year credit (1.0).
         prim_years = card_primary_years[c.doc_id]
         matched_prim = sorted(q_years & prim_years)
         matched_any = sorted(q_years & set(c.covered_years))
         if q_years:
             if matched_prim:
-                y_score = len(matched_prim) / len(q_years)
+                y_score = 1.0 if max(q_years) in prim_years else (len(matched_prim) / len(q_years))
             elif matched_any:
                 y_score = 0.35 * (len(matched_any) / len(q_years))
             else:
@@ -252,7 +298,9 @@ def rank_document_cards(
         elif q_forms:
             if any(f in meta_compact for f in q_forms):
                 form_bonus += 0.70
-        elif q_years and "10k" in meta_compact:
+        elif "10k" in meta_compact:
+            # Prefer annual 10-K filings (which carry multi-year comparative financials) over interim 10-Qs
+            # whenever the query does not ask for a specific quarter or form type.
             form_bonus += 0.45
 
         total = norm_b + (name_bonus * n_score) + (year_bonus * y_score) + form_bonus

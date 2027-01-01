@@ -3,7 +3,7 @@
 - Adapter type: `offline_test` (`offline retrieval and routing benchmark; LLM accuracy and live spend unmeasured_offline`)
 - Embedding model: `BAAI/bge-small-en-v1.5`
 - Tokenizer: `tiktoken:cl100k_base`
-- Config SHA-256: `f37190be61339b06`
+- Config SHA-256: `2411850aaf876b01`
 - Dataset SHA-256: `9ab1f7ea761138ee`
 - Corpus SHA-256: `2fa8335953504ee8`
 
@@ -11,20 +11,19 @@
 
 | Mode | N | Evidence recall | Complete coverage | Hard coverage | Escalation rate | Direct fast path | Mean packed tok | Warm p50 ms | Warm p95 ms | Cold p95 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `dense` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 261.8 | 25.6 | 39.4 | 97.8 |
-| `hybrid` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 225.1 | 23.7 | 26.0 | 40.9 |
-| `hybrid_matched` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 410.3 | 29.9 | 43.9 | 50.0 |
-| `adaptive` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 2/10 (20.0%) | 0 (0.0%) | 120.8 | 21.6 | 56.0 | 36.5 |
-| `adaptive_no_planner` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 2/10 (20.0%) | 0 (0.0%) | 120.8 | 28.4 | 69.8 | 39.1 |
-| `deep` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 10/10 (100.0%) | 0 (0.0%) | 412.8 | 45.1 | 100.6 | 53.6 |
+| `dense` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 261.8 | 17.5 | 18.3 | 35.0 |
+| `hybrid` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 273.5 | 20.2 | 25.6 | 23.1 |
+| `hybrid_matched` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 0/10 (0.0%) | 0 (0.0%) | 539.6 | 23.9 | 26.8 | 36.2 |
+| `adaptive` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 1/10 (10.0%) | 0 (0.0%) | 156.1 | 19.6 | 49.1 | 26.4 |
+| `deep` | 10 | 1.000 | 9/9 (100.0%) | 9/9 (100.0%) | 10/10 (100.0%) | 0 (0.0%) | 932.8 | 31.1 | 58.5 | 35.2 |
 
 ## Category Complete-Coverage Breakdown
 
-| Category | `dense` | `hybrid` | `hybrid_matched` | `adaptive` | `adaptive_no_planner` | `deep` |
-|---|---:|---:|---:|---:|---:|---:|
-| `glossary_synonym` | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) |
-| `multi_format_office` | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) |
-| `unanswerable` | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) |
+| Category | `dense` | `hybrid` | `hybrid_matched` | `adaptive` | `deep` |
+|---|---:|---:|---:|---:|---:|
+| `glossary_synonym` | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) | 5/5 (100.0%) |
+| `multi_format_office` | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) | 4/4 (100.0%) |
+| `unanswerable` | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) | n=1 (abstain) |
 
 ## Root-Cause Failure Taxonomy
 
@@ -34,7 +33,6 @@
 | `hybrid` | false_abstention: 3 |
 | `hybrid_matched` | false_abstention: 3 |
 | `adaptive` | false_abstention: 3 |
-| `adaptive_no_planner` | false_abstention: 3 |
 | `deep` | false_abstention: 3 |
 
 ## Paired Comparison: `hybrid` vs `adaptive` (basis: `complete_evidence_coverage`)
@@ -45,9 +43,9 @@
 - Both missed: **0**
 - Missed escalations: **0**
 - Wasted escalations: **1**
-- Cost ratio (`adaptive / hybrid`, basis `simulated_token_projection`): **0.877x** (within 1.5x target: `True`)
-- Empirical break-even escalation rate `p` for 1.0x hybrid: `0.3507`
-- Empirical break-even escalation rate `p` for 1.5x hybrid: `0.964`
+- Cost ratio (`adaptive / hybrid`, basis `simulated_token_projection`): **0.902x** (within 1.5x target: `True`)
+- Empirical break-even escalation rate `p` for 1.0x hybrid: `0.1521`
+- Empirical break-even escalation rate `p` for 1.5x hybrid: `0.4185`
 
 ## Paired Bootstrap 95% Confidence Intervals (5,000 resamples)
 
@@ -55,16 +53,16 @@
 |---|---|---:|---|---|
 | `adaptive_vs_dense` | `complete_coverage` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
 | `adaptive_vs_dense` | `evidence_recall` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
-| `adaptive_vs_dense` | `packed_tokens` | -141.0000 | [-200.3000, -52.6000] | 1 / 9 / 0 |
+| `adaptive_vs_dense` | `packed_tokens` | -105.7000 | [-199.1000, +53.8000] | 1 / 9 / 0 |
 | `adaptive_vs_hybrid` | `complete_coverage` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
 | `adaptive_vs_hybrid` | `evidence_recall` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
-| `adaptive_vs_hybrid` | `packed_tokens` | -104.3000 | [-199.9025, +1.3125] | 2 / 6 / 2 |
+| `adaptive_vs_hybrid` | `packed_tokens` | -117.4000 | [-222.9000, +54.1075] | 1 / 9 / 0 |
 | `adaptive_vs_hybrid_matched` | `complete_coverage` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
 | `adaptive_vs_hybrid_matched` | `evidence_recall` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
-| `adaptive_vs_hybrid_matched` | `packed_tokens` | -289.5000 | [-441.1050, -137.7000] | 1 / 6 / 3 |
+| `adaptive_vs_hybrid_matched` | `packed_tokens` | -383.5000 | [-490.7000, -201.5950] | 1 / 9 / 0 |
 | `adaptive_vs_deep` | `complete_coverage` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
 | `adaptive_vs_deep` | `evidence_recall` | +0.0000 | [+0.0000, +0.0000] | 0 / 0 / 9 |
-| `adaptive_vs_deep` | `packed_tokens` | -292.0000 | [-441.3050, -141.1950] | 0 / 6 / 4 |
+| `adaptive_vs_deep` | `packed_tokens` | -776.7000 | [-884.3000, -592.9975] | 0 / 9 / 1 |
 
 ## Generation Accuracy and Cost Accounting
 
@@ -74,15 +72,14 @@ Live LLM accuracy, false-answer rate, and live API spend are **`unmeasured_offli
 
 | Mode | Pricing model | Mean projected USD | Fast mean USD | Escalated mean USD | Decomposition check USD |
 |---|---|---:|---:|---:|---:|
-| `dense` | `gpt-4o-mini` | $0.000164 | $0.000164 | $0.000000 | $0.000164 |
-| `hybrid` | `gpt-4o-mini` | $0.000151 | $0.000151 | $0.000000 | $0.000151 |
-| `hybrid_matched` | `gpt-4o-mini` | $0.000210 | $0.000210 | $0.000000 | $0.000210 |
-| `adaptive` | `gpt-4o-mini` | $0.000133 | $0.000108 | $0.000231 | $0.000133 |
-| `adaptive_no_planner` | `gpt-4o-mini` | $0.000119 | $0.000108 | $0.000166 | $0.000119 |
-| `deep` | `gpt-4o-mini` | $0.000224 | $0.000000 | $0.000224 | $0.000224 |
+| `dense` | `gpt-4o-mini` | $0.000202 | $0.000202 | $0.000000 | $0.000202 |
+| `hybrid` | `gpt-4o-mini` | $0.000203 | $0.000203 | $0.000000 | $0.000203 |
+| `hybrid_matched` | `gpt-4o-mini` | $0.000292 | $0.000292 | $0.000000 | $0.000292 |
+| `adaptive` | `gpt-4o-mini` | $0.000183 | $0.000145 | $0.000525 | $0.000183 |
+| `deep` | `gpt-4o-mini` | $0.000433 | $0.000000 | $0.000433 | $0.000433 |
 
 Run a real live-model evaluation with an explicit spend cap:
 
 ```bash
-RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/wave2_hard.jsonl --db .rag/wave2_bench.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,adaptive_no_planner,deep
+RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/wave2_hard.jsonl --db .rag/wave2_bench.sqlite3 --modes dense,hybrid,hybrid_matched,adaptive,deep
 ```

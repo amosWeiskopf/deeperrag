@@ -191,6 +191,7 @@ class PdfBackendPage:
         get_uni = pdfium_c.FPDFText_GetUnicode
         get_box = pdfium_c.FPDFText_GetCharBox
         get_fs = pdfium_c.FPDFText_GetFontSize
+        last_eff_fs = 10.0
 
         for i in range(n):
             code = int(get_uni(tp, i))
@@ -209,8 +210,22 @@ class PdfBackendPage:
                 cy0, cy1 = cy1, cy0
             if cx1 < cx0:
                 cx0, cx1 = cx1, cx0
+            box_h = max(0.5, cy1 - cy0)
             fs = float(get_fs(tp, i))
-            eff_fs = fs if fs > 0.5 else max(6.0, cy1 - cy0)
+            # FPDFText_GetFontSize returns the unscaled Tf font size, which can be 10x-50x too large
+            # or too small on CTM-scaled PDFs (e.g. 416 pt Tf scaled by 0.02 CTM -> 6.3 pt rendered glyph).
+            # Anchor effective font size to actual rendered glyph box height whenever Tf disagrees.
+            if ch.isalnum():
+                if 0.70 * box_h <= fs <= 2.40 * box_h:
+                    eff_fs = fs
+                else:
+                    eff_fs = max(4.5, box_h * 1.32)
+                last_eff_fs = eff_fs
+            else:
+                if 0.50 * box_h <= fs <= max(2.80 * box_h, last_eff_fs * 1.35) and fs <= 72.0:
+                    eff_fs = fs
+                else:
+                    eff_fs = last_eff_fs if buf_chars else max(4.5, min(box_h * 1.32, 36.0))
 
             if buf_chars:
                 # Split words on significant horizontal gap (columns without spaces) or baseline jump

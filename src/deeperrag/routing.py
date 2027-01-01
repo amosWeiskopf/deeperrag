@@ -11,7 +11,11 @@ from deeperrag.config import AppConfig
 from deeperrag.query_enhance import (
     DEFAULT_GLOSSARY,
     EXPLICIT_STATEMENT_CUES,
+    OUTLINE_TOPIC_CUES,
+    infer_outline_topics,
     infer_statement_targets,
+    is_comparative_or_breakdown_query,
+    score_statement_group,
     score_statement_span,
 )
 from deeperrag.models import (
@@ -343,17 +347,35 @@ def analyze_query(question: str) -> QueryRequirements:
     versions = list(dict.fromkeys(m.group(0).strip() for m in _VERSION_RE.finditer(q)))
     calc_op, target_unit = _detect_calc_op(q)
 
-    # Extract comparison operands
+    # Extract comparison operands (skip pure period expressions already captured in `periods`)
+    _PERIOD_NOISE_WORDS = {
+        "the", "of", "in", "for", "fiscal", "period", "year", "years", "quarter",
+        "fy", "cy", "calendar", "ended", "q1", "q2", "q3", "q4", "h1", "h2",
+        "first", "second", "third", "fourth",
+    }
+
+    def _is_pure_period_phrase(text: str) -> bool:
+        if not _PERIOD_RE.search(text):
+            return False
+        rem = _PERIOD_RE.sub(" ", text)
+        rem_words = [w.lower() for w in _WORD_RE.findall(rem)]
+        return all(w in _PERIOD_NOISE_WORDS for w in rem_words)
+
     operands: list[str] = []
     for m in _COMPARE_PAIR_RE.finditer(q):
         for grp in (m.group(1), m.group(2)):
             clean = grp.strip(" .,?:;")
-            if clean and clean.lower() not in _STOPWORDS and clean not in operands:
+            if (
+                clean
+                and clean.lower() not in _STOPWORDS
+                and not _is_pure_period_phrase(clean)
+                and clean not in operands
+            ):
                 operands.append(clean)
     for m in _VS_PAIR_RE.finditer(q):
         for grp in (m.group(1), m.group(2)):
             clean = grp.strip()
-            if clean and clean not in operands:
+            if clean and not _is_pure_period_phrase(clean) and clean not in operands:
                 operands.append(clean)
 
     # Extract entities from quoted phrases and capitalized phrases (ignoring sentence-initial question words)
@@ -809,23 +831,79 @@ def check_evidence(
             )
         )
 
-    # 1b. Missing primary financial statement table on multi-page filing queries
+    # 1b. Missing or incomplete primary financial statement table on multi-page filing queries
     q_low_stmt = req.question.lower()
-    if any(cue in q_low_stmt for cue in EXPLICIT_STATEMENT_CUES):
-        is_multipage_filing = any((ev.start_page or 0) >= 8 for ev in evidence)
-        if is_multipage_filing:
-            for st_key in infer_statement_targets(req.question)[:3]:
-                req_score = 2.0 if st_key == "cover_securities" else 4.0
-                has_stmt = any(score_statement_span(ev, st_key) >= req_score for ev in evidence)
-                if not has_stmt:
+    is_multipage_filing = any((ev.start_page or 0) >= 8 for ev in evidence)
+    if is_multipage_filing and any(cue in q_low_stmt for cue in EXPLICIT_STATEMENT_CUES):
+        groups_by_tid: dict[str, list[EvidenceSpan]] = defaultdict(list)
+        for ev in evidence:
+            grp_key = ev.table_id if (ev.is_table and ev.table_id) else f"span:{ev.span_id}"
+            groups_by_tid[grp_key].append(ev)
+        for st_key in infer_statement_targets(req.question)[:3]:
+            req_score = 2.0 if st_key == "cover_securities" else 3.5
+            best_tid: str | None = None
+            best_grp: list[EvidenceSpan] = []
+            best_sc = 0.0
+            for grp_key, grp in groups_by_tid.items():
+                sc = score_statement_group(grp, st_key)
+                if sc > best_sc:
+                    best_sc = sc
+                    best_tid = grp_key
+                    best_grp = grp
+            if best_sc < req_score:
+                result.gaps.append(
+                    Gap(
+                        gap_type=GapType.MISSING_SLOT,
+                        reason_code="missing_statement",
+                        description=f"Primary financial statement '{st_key}' is not yet in evidence.",
+                        missing_item=st_key,
+                    )
+                )
+            elif st_key != "cover_securities" and best_tid and not best_tid.startswith("span:"):
+                rg_count = int(best_grp[0].table_meta.get("row_group_count", 1))
+                target_blocks = min(rg_count, 8)
+                if len(best_grp) < target_blocks:
                     result.gaps.append(
                         Gap(
                             gap_type=GapType.MISSING_SLOT,
                             reason_code="missing_statement",
-                            description=f"Primary financial statement '{st_key}' is not yet in evidence.",
+                            description=(
+                                f"Primary financial statement '{st_key}' is incomplete "
+                                f"({len(best_grp)}/{rg_count} row blocks in evidence)."
+                            ),
                             missing_item=st_key,
                         )
                     )
+
+    # 1c. Missing document outline section for deep multi-page narrative / footnote queries
+    is_long_multipage = any((ev.start_page or 0) >= 12 for ev in evidence)
+    outline_topics = infer_outline_topics(req.question) if is_long_multipage else []
+    already_descended_outline = any(
+        ev.source_channel == "traversal:outline_descent" for ev in evidence
+    )
+    if outline_topics and not already_descended_outline:
+        topic_kws: list[str] = []
+        for topic in outline_topics:
+            spec = OUTLINE_TOPIC_CUES.get(topic)
+            if spec:
+                topic_kws.extend(spec[1])
+        strong_heading_hits = sum(
+            1
+            for ev in evidence[:8]
+            if any(kw in ev.heading_path.lower() for kw in topic_kws)
+        )
+        if strong_heading_hits < 2 or not result.bound_span_ids:
+            result.gaps.append(
+                Gap(
+                    gap_type=GapType.MISSING_SLOT,
+                    reason_code="missing_section_outline",
+                    description=(
+                        f"Document outline section for topic(s) {', '.join(outline_topics)} "
+                        "is not strongly covered in initial hits."
+                    ),
+                    missing_item=",".join(outline_topics),
+                )
+            )
 
     # 2. Class 2: UNRESOLVED_REFERENCE (outgoing relevant cross_ref + incoming overrides_or_amends)
     seen_ref_gaps: set[tuple[str, str]] = set()
@@ -1086,6 +1164,7 @@ def check_evidence(
             is_row_span = bool(ev.table_meta.get("is_row_span", False))
             needs_more_rows = (
                 bool(missing_required_slots)
+                or is_comparative_or_breakdown_query(req.question)
                 or (not is_row_span and (req.calc_op is not None or req.query_type == "comparison"))
                 or (is_row_span and len(req.operands) >= 2)
             )

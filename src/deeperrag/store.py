@@ -879,6 +879,36 @@ class IndexStore:
             results.extend(self._row_to_evidence_span(row) for row in rows)
         return results
 
+    def list_document_outline_nodes(
+        self,
+        doc_ids: Sequence[str],
+        scope: ScopeFilter | None = None,
+        limit_per_doc: int = 350,
+    ) -> list[NodeMeta]:
+        """Returns section, subsection, and table outline nodes for fast zero-LLM tree navigation."""
+        if not doc_ids:
+            return []
+        allowed = self.resolve_allowed_doc_ids(scope)
+        target_ids = [d for d in doc_ids if allowed is None or d in allowed]
+        if not target_ids:
+            return []
+        out: list[NodeMeta] = []
+        for did in target_ids:
+            rows = self._conn.execute(
+                """
+                SELECT node_id FROM nodes
+                WHERE doc_id = ? AND node_type IN ('section', 'subsection', 'table')
+                ORDER BY order_index ASC
+                LIMIT ?
+                """,
+                (did, limit_per_doc),
+            ).fetchall()
+            for r in rows:
+                meta = self.get_node_meta(str(r["node_id"]), scope)
+                if meta is not None:
+                    out.append(meta)
+        return out
+
     def _row_to_evidence_span(self, row: sqlite3.Row) -> EvidenceSpan:
         return EvidenceSpan(
             span_id=str(row["span_id"]),

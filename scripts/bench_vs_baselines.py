@@ -388,7 +388,7 @@ def main() -> None:
     ds_all = load_eval_dataset(DS_ALL)
     ds_live = load_eval_dataset(DS_LIVE)
 
-    print("Extracting pages from 20 FinanceBench SEC PDFs via PyMuPDF...")
+    print("Extracting pages from 20 FinanceBench SEC PDFs via pypdfium2...")
     pages = _extract_pdf_pages(PDF_DIR)
     print(f"  Extracted {len(pages)} non-empty pages across 20 filings.")
 
@@ -673,7 +673,7 @@ def main() -> None:
     md_lines = [
         "# Head-to-Head FinanceBench SEC Benchmark (20 Real Public Filings, 2,954 Pages)",
         "",
-        f"All systems use the exact same 20 public SEC PDFs, PyMuPDF text, `BAAI/bge-small-en-v1.5` CPU embeddings, and live `{HAIKU_MODEL}`.",
+        f"All systems use the exact same 20 public SEC PDFs, pypdfium2 text, `BAAI/bge-small-en-v1.5` CPU embeddings, and live `{HAIKU_MODEL}`.",
         "",
         "| System | 72-Q Gold-Page Coverage | 25-Q Gold-Page Coverage | 25-Q Live Haiku 5.5 Accuracy | Confident Wrong Answers | Verbatim Citation Gate | Mean USD / Query | Cost / Correct USD |",
         "|---|---:|---:|---:|---:|---:|---:|---:|",

@@ -17,6 +17,8 @@ from deeperrag.query_enhance import (
     expand_query_with_glossary,
     infer_heading_intents,
     infer_statement_targets,
+    is_comparative_or_breakdown_query,
+    score_statement_group,
     score_statement_span,
 )
 from deeperrag.models import (
@@ -203,6 +205,7 @@ _HIGH_PRIORITY_TRAV_CHANNELS = {
     "traversal:incoming_amendment_unretrieved",
     "traversal:bridging_clue_unretrieved",
     "traversal:statement_lookup",
+    "traversal:outline_descent",
     "traversal:definition",
     "traversal:table_sibling",
     "traversal:operand_lookup",
@@ -248,7 +251,7 @@ def pack_original_spans(
         max_spans = r.matched_top_k
     elif path_taken == "escalated" or mode == "deep":
         max_tokens = b.expanded_context_tokens
-        max_spans = max(r.matched_top_k, r.fast_top_k + 8)
+        max_spans = max(r.matched_top_k, r.fast_top_k + 20, 28)
     else:
         max_tokens = b.fast_context_tokens
         max_spans = r.fast_top_k
@@ -363,12 +366,62 @@ def pack_original_spans(
         "traversal:unresolved_cross_reference",
         "traversal:incoming_amendment_unretrieved",
         "traversal:bridging_clue_unretrieved",
+        "traversal:clue_chain",
         "traversal:statement_lookup",
         "traversal:definition",
     }
+
+    # On adaptive/deep financial-statement queries, complete every matched primary statement table
+    # BEFORE prose fills max_spans, scoring whole tables across sibling blocks (up to 8 blocks)
+    # so balance sheets, income statements, and cash-flow statements are never truncated mid-table.
+    completed_tables: set[str] = set()
+    if store is not None and mode in ("adaptive", "adaptive_no_planner", "deep"):
+        q_stmt_targets = infer_statement_targets(requirements.question)
+        if q_stmt_targets:
+            cand_table_groups: dict[str, list[EvidenceSpan]] = {}
+            cover_cands: list[EvidenceSpan] = []
+            for sp in by_id.values():
+                if sp.is_table and sp.table_id:
+                    cand_table_groups.setdefault(sp.table_id, []).append(sp)
+                elif sp.start_page == 1 and "cover_securities" in q_stmt_targets:
+                    cover_cands.append(sp)
+            for st_key in q_stmt_targets[:3]:
+                if st_key == "cover_securities":
+                    cover_scored = [
+                        (score_statement_span(sp, "cover_securities"), sp)
+                        for sp in cover_cands
+                    ]
+                    cover_scored.sort(key=lambda item: (-item[0], item[1].order_index))
+                    for sc, sp in cover_scored[:2]:
+                        if sc >= 2.0:
+                            try_add(sp)
+                    continue
+                best_tid: str | None = None
+                best_sc = 0.0
+                for tid, grp in cand_table_groups.items():
+                    if tid in completed_tables:
+                        continue
+                    sc = score_statement_group(grp, st_key)
+                    if sc > best_sc:
+                        best_sc = sc
+                        best_tid = tid
+                if best_tid is not None and best_sc >= 3.5:
+                    completed_tables.add(best_tid)
+                    for sib in store.get_table_sibling_spans(best_tid, scope)[:8]:
+                        try_add(sib)
+
     for sp in ordered_all:
         if sp.source_channel in surgical_channels:
             try_add(sp)
+
+    # Preserve up to 6 outline-descent spans so deep footnote hits stay alongside initial top hits
+    outline_added = 0
+    for sp in ordered_all:
+        if sp.source_channel == "traversal:outline_descent":
+            if outline_added >= 6:
+                break
+            if try_add(sp):
+                outline_added += 1
 
     # Preserve top-8 initial retrieval spans before secondary traversal fills
     initial_ranked = [
@@ -376,36 +429,13 @@ def pack_original_spans(
     ]
     initial_ranked.sort(key=lambda s: (-(s.rerank_score or 0.0), -s.rrf_score, s.span_id))
 
-    # On adaptive/deep financial-statement queries, complete every matched primary statement table
-    # (balance sheet / income / cash flow) across its sibling row blocks (up to 4 blocks) so the
-    # answer model never receives Assets without Liabilities or Operating Cash Flow without CapEx.
-    if store is not None and mode in ("adaptive", "adaptive_no_planner", "deep"):
-        q_stmt_targets = infer_statement_targets(requirements.question)
-        if q_stmt_targets:
-            stmt_seed_pool = list(selected) + [
-                sp for sp in ordered_all if sp.source_channel == "traversal:statement_lookup"
-            ] + list(initial_ranked[:8])
-            completed_tables: set[str] = set()
-            for sp in stmt_seed_pool:
-                if (
-                    sp.is_table
-                    and sp.table_id
-                    and sp.table_id not in completed_tables
-                    and any(score_statement_span(sp, st) >= 3.0 for st in q_stmt_targets)
-                ):
-                    completed_tables.add(sp.table_id)
-                    for sib in store.get_table_sibling_spans(sp.table_id, scope)[:4]:
-                        if sib.span_id not in selected_ids:
-                            try_add(sib)
-                    if len(completed_tables) >= 2:
-                        break
-
-    # Elastic fast-path packing: on clean direct adaptive fast-path hits, avoid padding with distractors
+    # Elastic fast-path packing: on clean direct adaptive fast-path hits on short documents,
+    # avoid padding with distractors; keep full envelope on multi-page filings (>= 8 pages).
     required_slots = [s for s in requirements.slots if s.required]
     all_required_bound = bool(required_slots) and all(
         bool(check_result.slot_bindings.get(s.slot_id)) for s in required_slots
     )
-    is_long_filing = any((sp.start_page or 0) >= 30 for sp in initial_ranked[:8])
+    is_long_filing = any((sp.start_page or 0) >= 8 for sp in initial_ranked[:8])
     use_elastic = (
         not disable_elastic
         and not is_long_filing
@@ -428,11 +458,50 @@ def pack_original_spans(
     else:
         for sp in initial_ranked[:8]:
             try_add(sp)
+        # On comparative / superlative / breakdown questions, complete top packed tables across all
+        # sibling row blocks (bounded per table) so multi-region / multi-segment tables stay whole.
+        if (
+            store is not None
+            and mode in ("adaptive", "adaptive_no_planner", "deep")
+            and is_comparative_or_breakdown_query(requirements.question)
+        ):
+            comp_tables_completed = 0
+            for sp in list(selected[:10]):
+                if (
+                    sp.is_table
+                    and sp.table_id
+                    and sp.table_id not in completed_tables
+                    and comp_tables_completed < 2
+                ):
+                    completed_tables.add(sp.table_id)
+                    comp_tables_completed += 1
+                    added_tbl_tok = 0
+                    for sib in store.get_table_sibling_spans(sp.table_id, scope)[:8]:
+                        if sib.span_id in selected_ids:
+                            continue
+                        sib_tok = (
+                            sib.token_count
+                            if sib.token_count > 0
+                            else token_counter.count(sib.original_text)
+                        )
+                        if added_tbl_tok + sib_tok > 1200:
+                            break
+                        if try_add(sib):
+                            added_tbl_tok += sib_tok
+        # Add remaining targeted traversal spans (bounded so noisy split-table siblings do not bloat context)
+        secondary_trav_added = 0
         for sp in ordered_all:
             if sp.source_channel in _HIGH_PRIORITY_TRAV_CHANNELS:
-                try_add(sp)
+                if secondary_trav_added >= 10:
+                    break
+                if try_add(sp):
+                    secondary_trav_added += 1
+        # Keep trailing generic prose fallback bounded by token budget (<= 4500 tokens) so escalated
+        # queries pack every surgical/statement/outline hit cleanly without bloating to 6,500 tokens of noise,
+        # while short multi-hop snippets (< 50 tokens each) still pack cleanly up to max_spans.
+        filler_token_cap = min(max_tokens, 4500)
         for sp in ordered_all:
-            if len(selected) >= max_spans:
+            if len(selected) >= max_spans or used_tokens >= filler_token_cap:
                 break
             try_add(sp)
 

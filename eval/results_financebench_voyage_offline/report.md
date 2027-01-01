@@ -3,56 +3,56 @@
 - Adapter type: `offline_test` (`offline retrieval and routing benchmark; LLM accuracy and live spend unmeasured_offline`)
 - Embedding model: `voyage-finance-2`
 - Tokenizer: `tiktoken:cl100k_base`
-- Config SHA-256: `6bcf6319d1bde8ec`
-- Dataset SHA-256: `b8c56c09c9736fc8`
+- Config SHA-256: `3d26b5782e2a11cb`
+- Dataset SHA-256: `02c2ab7528d02f94`
 - Corpus SHA-256: `c0bd792ac06d3080`
 
 ## Overall Retrieval, Routing, and Latency Comparison
 
 | Mode | N | Evidence recall | Complete coverage | Hard coverage | Escalation rate | Direct fast path | Mean packed tok | Warm p50 ms | Warm p95 ms | Cold p95 ms |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `dense` | 72 | 0.528 | 36/72 (50.0%) | 36/72 (50.0%) | 0/72 (0.0%) | 0 (0.0%) | 1904.9 | 399.0 | 641.9 | 967.8 |
-| `hybrid` | 72 | 0.562 | 39/72 (54.2%) | 39/72 (54.2%) | 0/72 (0.0%) | 0 (0.0%) | 2055.9 | 417.9 | 513.2 | 950.1 |
-| `adaptive` | 72 | 0.694 | 48/72 (66.7%) | 48/72 (66.7%) | 47/72 (65.3%) | 0 (0.0%) | 3210.3 | 548.1 | 1352.1 | 1280.2 |
+| `dense` | 72 | 0.514 | 35/72 (48.6%) | 35/72 (48.6%) | 0/72 (0.0%) | 0 (0.0%) | 1915.6 | 373.9 | 488.8 | 539.4 |
+| `hybrid` | 72 | 0.660 | 44/72 (61.1%) | 44/72 (61.1%) | 0/72 (0.0%) | 0 (0.0%) | 2244.8 | 410.9 | 508.8 | 536.9 |
+| `adaptive` | 72 | 0.826 | 58/72 (80.6%) | 58/72 (80.6%) | 59/72 (81.9%) | 0 (0.0%) | 4339.3 | 572.3 | 1709.5 | 1074.1 |
 
 ## Category Complete-Coverage Breakdown
 
 | Category | `dense` | `hybrid` | `adaptive` |
 |---|---:|---:|---:|
-| `domain-relevant` | 17/40 (42.5%) | 20/40 (50.0%) | 24/40 (60.0%) |
-| `metrics-generated` | 0/5 (0.0%) | 1/5 (20.0%) | 3/5 (60.0%) |
-| `novel-generated` | 19/27 (70.4%) | 18/27 (66.7%) | 21/27 (77.8%) |
+| `domain-relevant` | 14/40 (35.0%) | 23/40 (57.5%) | 35/40 (87.5%) |
+| `metrics-generated` | 2/5 (40.0%) | 3/5 (60.0%) | 4/5 (80.0%) |
+| `novel-generated` | 19/27 (70.4%) | 18/27 (66.7%) | 19/27 (70.4%) |
 
 ## Root-Cause Failure Taxonomy
 
 | Mode | Failure buckets |
 |---|---|
-| `dense` | false_abstention: 23, packing_drop: 15, retrieval_miss: 21 |
-| `hybrid` | false_abstention: 23, packing_drop: 17, retrieval_miss: 16 |
-| `adaptive` | false_abstention: 31, missed_escalation: 6, packing_drop: 11, traversal_stall: 7 |
+| `dense` | false_abstention: 22, packing_drop: 17, retrieval_miss: 20 |
+| `hybrid` | false_abstention: 30, packing_drop: 12, retrieval_miss: 16 |
+| `adaptive` | false_abstention: 39, packing_drop: 8, traversal_stall: 6 |
 
 ## Paired Comparison: `hybrid` vs `adaptive` (basis: `complete_evidence_coverage`)
 
-- Fixed (hybrid miss, adaptive hit): **9**
-- Regressed (hybrid hit, adaptive miss): **0**
-- Both hit: **39**
-- Both missed: **24**
-- Missed escalations: **8**
-- Wasted escalations: **38**
-- Cost ratio (`adaptive / hybrid`, basis `simulated_token_projection`): **1.428x** (within 1.5x target: `True`)
+- Fixed (hybrid miss, adaptive hit): **15**
+- Regressed (hybrid hit, adaptive miss): **1**
+- Both hit: **43**
+- Both missed: **13**
+- Missed escalations: **3**
+- Wasted escalations: **44**
+- Cost ratio (`adaptive / hybrid`, basis `simulated_token_projection`): **1.68x** (within 1.5x target: `False`)
 - Empirical break-even escalation rate `p` for 1.0x hybrid: `0.0`
-- Empirical break-even escalation rate `p` for 1.5x hybrid: `0.7771`
+- Empirical break-even escalation rate `p` for 1.5x hybrid: `0.5306`
 
 ## Paired Bootstrap 95% Confidence Intervals (5,000 resamples)
 
 | Comparison | Metric | Diff (adaptive - baseline) | 95% CI | Won / Lost / Tied |
 |---|---|---:|---|---|
-| `adaptive_vs_dense` | `complete_coverage` | +0.1667 | [+0.0556, +0.2917] | 16 / 4 / 52 |
-| `adaptive_vs_dense` | `evidence_recall` | +0.1667 | [+0.0486, +0.2847] | 19 / 6 / 47 |
-| `adaptive_vs_dense` | `packed_tokens` | +1305.4028 | [+1000.0389, +1633.2656] | 59 / 13 / 0 |
-| `adaptive_vs_hybrid` | `complete_coverage` | +0.1250 | [+0.0556, +0.2083] | 9 / 0 / 63 |
-| `adaptive_vs_hybrid` | `evidence_recall` | +0.1319 | [+0.0625, +0.2083] | 11 / 0 / 61 |
-| `adaptive_vs_hybrid` | `packed_tokens` | +1154.3750 | [+911.2194, +1411.5469] | 50 / 7 / 15 |
+| `adaptive_vs_dense` | `complete_coverage` | +0.3194 | [+0.1806, +0.4444] | 27 / 4 / 41 |
+| `adaptive_vs_dense` | `evidence_recall` | +0.3125 | [+0.1806, +0.4375] | 29 / 4 / 39 |
+| `adaptive_vs_dense` | `packed_tokens` | +2423.7083 | [+2139.3611, +2692.8628] | 68 / 4 / 0 |
+| `adaptive_vs_hybrid` | `complete_coverage` | +0.1944 | [+0.0972, +0.2917] | 15 / 1 / 56 |
+| `adaptive_vs_hybrid` | `evidence_recall` | +0.1667 | [+0.0764, +0.2569] | 15 / 1 / 56 |
+| `adaptive_vs_hybrid` | `packed_tokens` | +2094.4583 | [+1817.3177, +2355.3892] | 60 / 5 / 7 |
 
 ## Generation Accuracy and Cost Accounting
 
@@ -62,12 +62,12 @@ Live LLM accuracy, false-answer rate, and live API spend are **`unmeasured_offli
 
 | Mode | Pricing model | Mean projected USD | Fast mean USD | Escalated mean USD | Decomposition check USD |
 |---|---|---:|---:|---:|---:|
-| `dense` | `gpt-4o-mini` | $0.000479 | $0.000479 | $0.000000 | $0.000479 |
-| `hybrid` | `gpt-4o-mini` | $0.000499 | $0.000499 | $0.000000 | $0.000499 |
-| `adaptive` | `gpt-4o-mini` | $0.000712 | $0.000524 | $0.000813 | $0.000712 |
+| `dense` | `gpt-4o-mini` | $0.000500 | $0.000500 | $0.000000 | $0.000500 |
+| `hybrid` | `gpt-4o-mini` | $0.000551 | $0.000551 | $0.000000 | $0.000551 |
+| `adaptive` | `gpt-4o-mini` | $0.000925 | $0.000645 | $0.000987 | $0.000925 |
 
 Run a real live-model evaluation with an explicit spend cap:
 
 ```bash
-RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/financebench_20_all.jsonl --db .rag/financebench/fb20_voyage.sqlite3 --modes dense,hybrid,adaptive
+RAG_LLM_PROVIDER=openai_compatible RAG_LLM_MODEL=gpt-4o-mini RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/financebench_20_all.jsonl --db .rag/financebench/fb20_voyage_fresh.sqlite3 --modes dense,hybrid,adaptive
 ```

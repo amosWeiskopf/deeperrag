@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "deeperrag"
-version = "0.1.0"
+version = "0.2.0"
 description = "Adaptive hierarchical RAG engine and local context compiler in a single SQLite file with verbatim citation verification and PDF bounding boxes"
 readme = "README.md"
 license = { file = "LICENSE" }

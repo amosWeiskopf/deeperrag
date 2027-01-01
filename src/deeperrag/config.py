@@ -113,7 +113,7 @@ class RoutingConfig(BaseModel):
 
 class TraversalConfig(BaseModel):
     max_rounds: int = 2
-    max_additional_node_reads: int = 12
+    max_additional_node_reads: int = 22
     search_nodes_k: int = 6
     children_limit: int = 6
     neighbor_radius: int = 1
@@ -126,15 +126,15 @@ class TraversalConfig(BaseModel):
 
 class BudgetConfig(BaseModel):
     fast_context_tokens: int = 3000
-    expanded_context_tokens: int = 6000
+    expanded_context_tokens: int = 6500
     max_rounds: int = 2
-    max_additional_node_reads: int = 12
+    max_additional_node_reads: int = 22
     planner_max_calls: int = 1
     planner_max_input_tokens: int = 800
     planner_max_output_tokens: int = 128
     answer_max_calls: int = 1
-    answer_max_output_tokens: int = 2560
-    total_generation_input_tokens: int = 8000
+    answer_max_output_tokens: int = 3600
+    total_generation_input_tokens: int = 9500
     deadline_seconds: float = 30.0
     max_cost_usd: float | None = None
 
