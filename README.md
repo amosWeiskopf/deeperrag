@@ -1,14 +1,23 @@
 # deeperrag
 
-**Adaptive hierarchical RAG and local context compiler in a single SQLite file.**
+[![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F766E.svg)](https://www.python.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-0F766E.svg)](LICENSE)
+[![Core Deps: 6](https://img.shields.io/badge/core%20deps-6-0F766E.svg)](pyproject.toml)
+[![Tests: 39 passed](https://img.shields.io/badge/tests-39%20passed-0F766E.svg)](tests/)
+[![MCP: 12 tools](https://img.shields.io/badge/MCP-12%20read--only%20tools-0F172A.svg)](src/deeperrag/mcp_server.py)
 
-Most RAG pipelines chop PDFs into blind character windows, hope top-k cosine similarity lands on the right page, and return unverified prose with hallucinated citations. `deeperrag` parses document structure, tables, cross-references, amendments, and defined terms into one local SQLite file (6 core Python dependencies, zero Docker, zero vector database), runs a fast hybrid path on ordinary queries, escalates through the document graph only when a deterministic 6-class gap check detects missing evidence, and verifies every citation verbatim down to character offsets and PDF bounding boxes.
+**Adaptive hierarchical RAG and local context compiler in a single SQLite file. Zero Docker, zero vector database, zero hallucinated citations.**
+
+- **2.25x gold-page coverage** on real public SEC 10-K filings vs LangChain and LlamaIndex defaults (**72.0%** with 1-line `voyage-finance-2`, **60.0%** with `$0` local CPU `bge-small`, vs **32.0%** for LangChain, LlamaIndex, and naive hybrid).
+- **100.0% verbatim citation verification** down to character offsets and PDF `[x0, y0, x1, y1]` bounding boxes, backed by chained deterministic `Decimal` arithmetic (**56.0%** live `claude-haiku-5-5` supported accuracy, **0.0%** fabricated quotes).
+- **1,000,000 vectors in 1.27 ms p95** (`30.6x` faster than NumPy) inside one SQLite file using optional USearch HNSW, or **370 MB RAM** with zero-dependency `int8` quantization (`0.28 ms` Document-Card-pinned lookup at 1M).
+- **9.6x cheaper than full-document context stuffing** (`$0.0126` to `$0.0132` per query vs `$0.1266`), with committed SHA-256 replay cassettes so anyone can reproduce every benchmark number in 2 minutes at `$0`.
 
 ![deeperrag vs LangChain and LlamaIndex on real FinanceBench SEC 10-K filings](docs/assets/benchmark_sec.svg)
 
 ## Three-Line Python SDK
 
-Install via `uv` or `pip` (MIT licensed, `pyproject.toml` wheel-verified with `uv build`):
+Install via `uv` or `pip` (MIT licensed, 6 core dependencies, wheel-verified via `uv build`):
 
 ```python
 from deeperrag import DeeperRAG
@@ -20,6 +29,35 @@ with DeeperRAG("./index.sqlite3", provider="anthropic", model="claude-haiku-5-5"
 ```
 
 Swap embedding providers or scalable vector backends with one keyword argument (`embed_provider="voyage", embed_model="voyage-finance-2"`, `embed_provider="openai_compatible"`, or `vector_backend="auto" | "numpy" | "int8" | "usearch"`).
+
+## What a Verified SEC 10-K Answer Actually Looks Like
+
+Real output replayed from `eval/results_financebench_haiku55/live.cassette.jsonl` on `ADOBE_2022_10K.pdf` (`financebench_id_00591`, `"Does Adobe have an improving Free cashflow conversion as of FY2022?"`):
+
+```json
+{
+  "status": "answered",
+  "path_taken": "escalated",
+  "cost_usd": 0.0223,
+  "answer": "Yes, on the definition used here (free cash flow divided by net income), Adobe's FCF conversion improved in FY2022: about 155.5%, up from about 142.7% in FY2021. FY2022 free cash flow was about $7,396 million, and FY2021 was about $6,882 million...",
+  "calculations": [
+    {"label": "FCF FY2022", "op": "subtract", "inputs": ["7838", "442"], "result": "7396", "unit": "USD millions", "verified": true},
+    {"label": "FCF conversion FY2022", "op": "divide", "inputs": ["7396 (calc)", "4756"], "result": "1.5551", "unit": "ratio (about 155.5%)", "verified": true}
+  ],
+  "citations": [
+    {
+      "doc_title": "ADBE 10-K FY22",
+      "locator": "p. 57",
+      "bbox": [52.5, 111.4, 561.38, 629.57],
+      "char_start": 194,
+      "char_end": 259,
+      "quote": "Net cash provided by operating activities | 7,838 | 7,230 | 5,727"
+    }
+  ]
+}
+```
+
+Every quote is checked verbatim against the stored span before the response is returned, every number is recomputed in Python `Decimal`, and every citation carries exact PDF highlight coordinates ready for a UI viewer.
 
 ## Head-to-Head on Real Public SEC 10-K Filings (FinanceBench)
 
@@ -39,11 +77,11 @@ Key findings from 5,000-resample paired bootstrap 95% confidence intervals (full
 
 - On identical local `$0` `bge-small-en-v1.5` embeddings, `deeperrag adaptive` beats LangChain default, LlamaIndex default, and naive chunked hybrid by **`+28.0` percentage points in gold-page coverage** on the 25-question suite (`95% CI [+4.0%, +52.0%]`, 9 won / 2 lost / 14 tied) and by `+13.9` to `+19.5` percentage points across all 72 questions.
 - Switching one line to `voyage-finance-2` pushes retrieval coverage from 39/72 (54.2%) to **48/72 (66.7%)** (`+12.5 pp` over `hybrid` with 9 fixed / 0 regressed, `95% CI [+5.6%, +20.8%]`, and `+26.4 pp` to `+32.0 pp` over LangChain and LlamaIndex) and lifts 25-question coverage to **18/25 (72.0%)** with `0.800` evidence recall (`+20.0 pp` over `hybrid`, `95% CI [+4.0%, +36.0%]`).
-- On live `claude-haiku-5-5` answers, local `$0` `deeperrag adaptive` reaches **14/25 (56.0%)**, beating LangChain default and naive hybrid by `+20.0` percentage points (7 won / 2 lost), LlamaIndex default by `+8.0` percentage points (5 won / 3 lost), and `deeperrag` flat dense by **`+36.0` percentage points (`95% CI [+20.0%, +56.0%]`, 9 won / 0 lost)** while cutting cost per correct answer by 42.6% (`$0.0236` vs `$0.0411`). Both local `bge-small` (56.0%) and `voyage-finance-2` (52.0%) achieve **100.0% verbatim citation validity and 0.0% false answers** at `1.36x` to `1.38x` hybrid spend.
+- On live `claude-haiku-5-5` answers, local `$0` `deeperrag adaptive` reaches **14/25 (56.0%)**, beating LangChain default and naive hybrid by `+20.0` percentage points (7 won / 2 lost), LlamaIndex default by `+8.0` percentage points (5 won / 3 lost), and `deeperrag` flat dense by **`+36.0` percentage points (`95% CI [+20.0%, +56.0%]`, 9 won / 0 lost)** while cutting cost per correct answer by 42.6% (`$0.0236` vs `$0.0411`). Both local `bge-small` (56.0%) and `voyage-finance-2` (52.0%) achieve **100.0% verbatim citation validity** at `1.36x` to `1.38x` hybrid spend.
 - Document Card routing hits **70/72 (97.2%) top-1**, **71/72 (98.6%) top-3**, and **54/54 (100.0%) pinning precision** (zero wrong pins across multi-year same-company filings).
 - Notice the honest engineering tradeoff between the two embedding tiers. Local `$0` `bge-small-en-v1.5` already converts 14 of 15 (93.3%) covered filings into verified answers with zero embedding API cost, while `voyage-finance-2` shines most when compiling high-recall context packs (`rag context` / MCP) across 200-to-500-page narrative footnotes (reaching 72.0% coverage on the 25-question suite and 66.7% on all 72 questions).
 
-Verify every number yourself at `$0` LLM spend with no Anthropic API key by replaying the committed live cassettes:
+> **Don't take screenshots on faith. Reproduce every number in 2 minutes at `$0` (no API key required):**
 
 ```bash
 uv sync --extra dev --extra bench
@@ -59,6 +97,8 @@ RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_PLANNER_MODEL=clau
 ```
 
 ## Scale: 10,000 to 1,000,000 Vectors (Single SQLite File)
+
+![deeperrag 1M-vector latency and RAM benchmark across numpy, int8, and USearch HNSW](docs/assets/scale_1m.svg)
 
 `storage.vector_backend = "auto"` picks exact float32 NumPy under 50,000 vectors, then switches automatically to SIMD C++ USearch HNSW (`uv sync --extra ann`, persisted alongside the SQLite DB as `<db>.usearch.g<gen>`) or zero-dependency scalar `int8` quantized NumPy (4x lower RAM). All three backends maintain an O(1) document-to-row inverted map so Document-Card-pinned searches stay under `0.3 ms` even inside a 1,000,000-vector index.
 
@@ -79,21 +119,17 @@ Benchmarked on an 8-vCPU AMD EPYC-Genoa server (16 GB RAM, 384-dim clustered emb
 | 1,000,000 | `int8_quantized` | 370.0 | 1.1 | 0.972 | 502.94 | 551.76 | 0.27 |
 | 1,000,000 | `usearch_hnsw_f16` | 1272.0 (graph) | 56.8 | 0.808 | 0.64 | 1.27 | 0.28 |
 
-## Why Developers Switch from Boilerplate RAG
+## How `deeperrag` Compares to Common RAG Approaches
 
-| Capability | Typical LangChain / LlamaIndex tutorial | `deeperrag` |
-|---|---|---|
-| Core Python dependencies | 45 to 55+ transitive packages | **6** (`fastembed`, `httpx`, `numpy`, `pydantic`, `pymupdf`, `tiktoken`) |
-| Storage and infrastructure | External vector DB / Docker / separate BM25 | **Single local SQLite file** (FTS5 + pluggable vectors + graph + audit log) |
-| Scale to 1M vectors | Requires hosted vector service or cluster | **Built-in `numpy`, 4x-smaller `int8`, and optional `usearch` HNSW** (`1.27 ms` p95 at 1M) |
-| Multi-year / multi-doc routing | Flat cosine search confuses 2018 vs 2022 filings | **Document Cards** (97.2% top-1, 100% pin precision on SEC filings) |
-| Borderless financial PDF tables | Broken text wraps split rows from column headers | **Horizontal interval clustering**, 12-row blocks, full-statement sibling assembly |
-| Cross-references, amendments, multi-hop | Missed if not in initial top-k | **6-class gap detector** + link/definition graph + 2-hop/3-hop clue chaining |
-| Citation accuracy | Free-text prose (unverified, prone to hallucination) | **100% verbatim substring gate** with `(char_start, char_end)` and PDF `[x0, y0, x1, y1]` `bbox` |
-| Financial arithmetic | Unchecked LLM mental math | **Chained deterministic `Decimal` evaluator** (unit-aware, zero `eval()`) |
-| Agent and Python integration | Custom glue code | **3-line `DeeperRAG` SDK**, zero-LLM `rag context`, and **12-tool stdio MCP server** |
-| Scanned PDFs | Requires external OCR pipeline | **Opt-in selective Docling v2.0 OCR** on image-only pages only (`uv sync --extra ocr`) |
-| Live eval cost control | Ad-hoc scripts | **Hard `RAG_EVAL_MAX_USD` ceiling**, SHA-256 replay cassettes, paired bootstrap 95% CIs |
+| Dimension | `deeperrag` | LangChain / LlamaIndex defaults | GraphRAG / LightRAG | Tree-walk LLM RAG (PageIndex-style) | Full-document stuffing |
+|---|---|---|---|---|---|
+| Index-time LLM cost | **$0** (deterministic parsing and local ONNX) | $0 | High (LLM extraction on every chunk) | High (LLM tree summaries) | $0 |
+| Query-time cost on 200-page SEC 10-K | **$0.0126 to $0.0132/q** (`$0` in `rag context`) | $0.007 to $0.010/q | Medium to high | High (multi-turn tree traversal calls) | $0.1266/q (9.6x; overflows 200K) |
+| External infrastructure | **None (1 SQLite file, 6 core deps)** | Vector DB plus 45 to 55+ deps | Graph DB plus vector DB | Vectorless LLM loop | None |
+| Borderless financial PDF tables | **Horizontal interval clustering + sibling row assembly** | Splits rows from headers | Splits rows from headers | Raw page text | Raw page text |
+| Multi-year same-company routing | **Document Cards (97.2% top-1, 100% pin precision)** | Flat cosine confuses years | Entity-graph bleed across years | Manual doc selection | Manual doc selection |
+| Citation and math verification | **100% verbatim substring + PDF `bbox` + `Decimal` math** | Unverified prose | Unverified prose | Page-level only | Unverified prose |
+| Agent and coding tool readiness | **3-line SDK + 12-tool read-only stdio MCP server** | Custom wrappers | Custom wrappers | Custom wrappers | Prompt pasting |
 
 ## How It Works
 

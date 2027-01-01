@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 980 400" width="980" height="400">
+<rect x="0" y="0" width="980" height="400" rx="8" fill="#FFFFFF"/>
+<rect x="0.5" y="0.5" width="979" height="399" rx="8" fill="none" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="38" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="19" font-weight="700" fill="#0F172A">1,000,000 vectors in 1.27 ms inside a single SQLite file</text>
+<text x="32" y="60" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="400" fill="#475569">384-dim clustered embeddings on 8-vCPU AMD EPYC-Genoa (16 GB RAM), zero external vector database or Docker</text>
+<line x1="32" y1="74" x2="948" y2="74" stroke="#CBD5E1" stroke-width="1"/>
+<text x="32" y="100" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Warm p95 query latency (ms, lower is better)</text>
+<line x1="32" y1="118" x2="50" y2="118" stroke="#64748B" stroke-width="2.5"/>
+<text x="56" y="122" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569">numpy float32</text>
+<line x1="152" y1="118" x2="170" y2="118" stroke="#0F766E" stroke-width="3"/>
+<text x="176" y="122" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0F766E">usearch HNSW f16</text>
+<line x1="296" y1="118" x2="314" y2="118" stroke="#14B8A6" stroke-width="2" stroke-dasharray="4,3"/>
+<text x="320" y="122" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#0F766E">Pinned 1-doc (0.28 ms)</text>
+<line x1="76" y1="142" x2="496" y2="142" stroke="#E2E8F0" stroke-width="1"/>
+<text x="68" y="146" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="end">40 ms</text>
+<line x1="76" y1="184" x2="496" y2="184" stroke="#E2E8F0" stroke-width="1"/>
+<text x="68" y="188" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="end">30 ms</text>
+<line x1="76" y1="226" x2="496" y2="226" stroke="#E2E8F0" stroke-width="1"/>
+<text x="68" y="230" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="end">20 ms</text>
+<line x1="76" y1="268" x2="496" y2="268" stroke="#E2E8F0" stroke-width="1"/>
+<text x="68" y="272" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="end">10 ms</text>
+<line x1="76" y1="310" x2="496" y2="310" stroke="#94A3B8" stroke-width="1"/>
+<text x="68" y="314" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B" text-anchor="end">0 ms</text>
+<text x="104" y="328" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">10K</text>
+<text x="224" y="328" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">100K</text>
+<text x="344" y="328" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">500K</text>
+<text x="464" y="328" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">1,000,000</text>
+<polyline points="104,309.0 224,296.2 344,239.8 464,146.7" fill="none" stroke="#64748B" stroke-width="2.5"/>
+<circle cx="104" cy="309.0" r="3.5" fill="#64748B"/>
+<circle cx="224" cy="296.2" r="3.5" fill="#64748B"/>
+<circle cx="344" cy="239.8" r="3.5" fill="#64748B"/>
+<circle cx="464" cy="146.7" r="4.5" fill="#64748B"/>
+<text x="336" y="230" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="end">16.7 ms</text>
+<text x="454" y="139" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#475569" text-anchor="end">38.9 ms</text>
+<polyline points="104,308.8 224,308.3 344,305.0 464,304.7" fill="none" stroke="#0F766E" stroke-width="3"/>
+<circle cx="104" cy="308.8" r="3.5" fill="#0F766E"/>
+<circle cx="224" cy="308.3" r="3.5" fill="#0F766E"/>
+<circle cx="344" cy="305.0" r="3.5" fill="#0F766E"/>
+<circle cx="464" cy="304.7" r="4.5" fill="#0F766E"/>
+<text x="492" y="293" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#0F766E" text-anchor="end">1.27 ms (30.6x faster)</text>
+<polyline points="104,309.0 224,308.8 344,307.8 464,308.8" fill="none" stroke="#14B8A6" stroke-width="2" stroke-dasharray="5,4"/>
+<line x1="530" y1="88" x2="530" y2="342" stroke="#E2E8F0" stroke-width="1"/>
+<text x="556" y="100" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#0F172A">Index RAM at 1,000,000 vectors (MB)</text>
+<text x="556" y="142" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E">int8_quantized (zero extra deps)</text>
+<text x="556" y="157" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">0.972 recall@10, 0.27 ms scoped, 1.1s build</text>
+<rect x="556" y="166" width="78.6" height="22" rx="3" fill="#0F766E"/>
+<text x="644" y="181" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E">370 MB (4.0x smaller RAM)</text>
+<text x="556" y="218" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E">usearch_hnsw_f16 (--extra ann)</text>
+<text x="556" y="233" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">1.000 recall at 100K, 0.996 at 500K, 56.8s build</text>
+<rect x="556" y="242" width="270.3" height="22" rx="3" fill="#14B8A6"/>
+<text x="835" y="257" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E">1,272 MB</text>
+<text x="556" y="294" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#334155">numpy_float32 (default under 50K)</text>
+<text x="556" y="309" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">1.000 exact recall@10, 0.0s build</text>
+<rect x="556" y="318" width="311.3" height="22" rx="3" fill="#94A3B8"/>
+<text x="876" y="333" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="600" fill="#475569">1,465 MB</text>
+<line x1="32" y1="360" x2="948" y2="360" stroke="#E2E8F0" stroke-width="1"/>
+<text x="32" y="382" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Source: scripts/bench_scale.py and eval/results_scale/report.md (auto switches from numpy to usearch or int8 above 50,000 vectors).</text>
+</svg>
