@@ -204,7 +204,7 @@ class Int8QuantizedVectorIndex:
     Uses blockwise dot-products so 1M+ vectors stay well inside tight RAM budgets without peak float32 copies.
     """
 
-    def __init__(self, block_size: int = 32_768) -> None:
+    def __init__(self, block_size: int = 4_096) -> None:
         self._dim: int = 0
         self._generation: int = -1
         self._block_size = block_size
