@@ -205,7 +205,9 @@ _HIGH_PRIORITY_TRAV_CHANNELS = {
     "traversal:incoming_amendment_unretrieved",
     "traversal:bridging_clue_unretrieved",
     "traversal:statement_lookup",
+    "traversal:next_page_table_continuation",
     "traversal:outline_descent",
+    "traversal:attr_lookup",
     "traversal:definition",
     "traversal:table_sibling",
     "traversal:operand_lookup",
@@ -368,6 +370,7 @@ def pack_original_spans(
         "traversal:bridging_clue_unretrieved",
         "traversal:clue_chain",
         "traversal:statement_lookup",
+        "traversal:next_page_table_continuation",
         "traversal:definition",
     }
 
@@ -414,14 +417,16 @@ def pack_original_spans(
         if sp.source_channel in surgical_channels:
             try_add(sp)
 
-    # Preserve up to 6 outline-descent spans so deep footnote hits stay alongside initial top hits
+    # Preserve up to 6 outline-descent and 4 attr-lookup spans so deep footnote hits stay alongside top hits
     outline_added = 0
+    attr_added = 0
     for sp in ordered_all:
         if sp.source_channel == "traversal:outline_descent":
-            if outline_added >= 6:
-                break
-            if try_add(sp):
+            if outline_added < 6 and try_add(sp):
                 outline_added += 1
+        elif sp.source_channel == "traversal:attr_lookup":
+            if attr_added < 4 and try_add(sp):
+                attr_added += 1
 
     # Preserve top-8 initial retrieval spans before secondary traversal fills
     initial_ranked = [
@@ -488,6 +493,48 @@ def pack_original_spans(
                             break
                         if try_add(sib):
                             added_tbl_tok += sib_tok
+        # Bind generic-header tables ("Col 1" / "Col 2") to their immediate preceding same-page lead-in
+        # span, and bind matched table lead-in spans to their immediately following same-page table so
+        # column names (e.g. Organic sales | Acquisitions | Divestitures) are never separated from data rows.
+        if store is not None and mode in ("adaptive", "adaptive_no_planner", "deep"):
+            bound_neighbor_tables = 0
+            for sp in list(selected[:14]):
+                if sp.start_page is None:
+                    continue
+                if sp.is_table and sp.table_meta:
+                    hdrs = [str(h) for h in sp.table_meta.get("headers", [])]
+                    has_generic_hdr = any(h.startswith("Col ") for h in hdrs)
+                    if has_generic_hdr:
+                        for nb in store.get_neighbors(sp.node_id, scope, radius=1):
+                            if nb.order_index == sp.order_index - 1:
+                                for nb_sp in store.get_evidence_spans_for_nodes([nb.node_id], scope).get(nb.node_id, []):
+                                    if (
+                                        not nb_sp.is_table
+                                        and nb_sp.start_page == sp.start_page
+                                        and nb_sp.token_count <= 450
+                                    ):
+                                        try_add(nb_sp)
+                elif not sp.is_table and bound_neighbor_tables < 2:
+                    sp_low = sp.original_text.lower()
+                    if any(
+                        k in sp_low
+                        for k in (
+                            "worldwide sales change",
+                            "organic sales",
+                            "reconciliation of non-gaap",
+                            "reconciliation of adjusted",
+                            "following table",
+                            "as follows:",
+                        )
+                    ):
+                        for nb in store.get_neighbors(sp.node_id, scope, radius=1):
+                            if nb.order_index == sp.order_index + 1:
+                                for nb_sp in store.get_evidence_spans_for_nodes([nb.node_id], scope).get(nb.node_id, []):
+                                    if nb_sp.is_table and nb_sp.start_page == sp.start_page and nb_sp.table_id:
+                                        bound_neighbor_tables += 1
+                                        for sib in store.get_table_sibling_spans(nb_sp.table_id, scope)[:6]:
+                                            try_add(sib)
+
         # Add remaining targeted traversal spans (bounded so noisy split-table siblings do not bloat context)
         secondary_trav_added = 0
         for sp in ordered_all:

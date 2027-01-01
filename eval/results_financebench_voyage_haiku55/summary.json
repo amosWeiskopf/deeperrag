@@ -2,7 +2,7 @@
   "metadata": {
     "dataset_path": "./eval/financebench_20_live30.jsonl",
     "dataset_sha256": "526ec1654ac7fa2e162f0ef9f867de263032435ffec8b097fbee0b4b584adf89",
-    "config_sha256": "8a833382f9dbf61c2ce8adae3778a8c31212b4474a9ca67a1c6ec0f68af4b5ea",
+    "config_sha256": "d05c6ceb4b534a6040da7be6cd20a2184ecc560be0ed05cfdd2866e52407859d",
     "corpus_sha256": "c0bd792ac06d3080d8e5059b4f67542eef90fc365836670b3a6b6f177550d2dd",
     "embedding_model": "voyage-finance-2",
     "tokenizer_id": "tiktoken:cl100k_base",
@@ -22,7 +22,7 @@
       "answerable_n": 25,
       "unanswerable_n": 0,
       "hard_n": 25,
-      "evidence_recall_mean": 0.68,
+      "evidence_recall_mean": 0.66,
       "complete_coverage_count": 15,
       "complete_coverage_pct": 60.0,
       "hard_complete_coverage_count": 15,
@@ -31,47 +31,46 @@
       "escalation_rate_pct": 0.0,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 2215.1,
-      "mean_input_tokens": 4823.9,
-      "mean_output_tokens": 1147.6,
-      "kv_cache_hit_rate_pct": 14.75,
-      "total_folded_tokens_saved": 617,
+      "mean_packed_tokens": 2056.2,
+      "mean_input_tokens": 4585.2,
+      "mean_output_tokens": 1313.6,
+      "kv_cache_hit_rate_pct": 18.74,
+      "total_folded_tokens_saved": 2004,
       "mean_llm_calls": 1.0,
-      "warm_p50_ms": 370.09,
-      "warm_p95_ms": 473.47,
-      "retrieval_p50_ms": 364.06,
-      "retrieval_p95_ms": 470.19,
+      "warm_p50_ms": 496.9,
+      "warm_p95_ms": 680.07,
+      "retrieval_p50_ms": 484.53,
+      "retrieval_p95_ms": 676.0,
       "cold_sample_size": 6,
-      "cold_p50_ms": 497.97,
-      "cold_p95_ms": 519.83,
+      "cold_p50_ms": 780.69,
+      "cold_p95_ms": 1210.32,
       "failure_taxonomy": {
-        "citation_validation_reject": 2,
-        "false_abstention": 4,
-        "packing_drop": 3,
-        "retrieval_miss": 7
+        "false_abstention": 3,
+        "packing_drop": 2,
+        "retrieval_miss": 8
       },
       "live_metrics": {
-        "supported_accuracy_count": 11,
-        "supported_accuracy_pct": 44.0,
-        "hard_supported_accuracy_count": 11,
-        "hard_supported_accuracy_pct": 44.0,
+        "supported_accuracy_count": 15,
+        "supported_accuracy_pct": 60.0,
+        "hard_supported_accuracy_count": 15,
+        "hard_supported_accuracy_pct": 60.0,
         "false_answers_count": 0,
         "false_answers_pct": 0.0,
         "correct_abstentions_count": 0,
         "correct_abstentions_pct": 0.0,
         "citation_validity_pct": 100.0,
-        "mean_live_cost_usd": 0.00992543,
-        "mean_fast_live_cost_usd": 0.00992543,
+        "mean_live_cost_usd": 0.01038345,
+        "mean_fast_live_cost_usd": 0.01038345,
         "mean_escalated_live_cost_usd": 0.0,
-        "cost_per_correct_supported_usd": 0.0225578
+        "cost_per_correct_supported_usd": 0.01730576
       },
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "claude-haiku-5-5",
-        "mean_usd": 0.01056192,
-        "mean_fast_usd": 0.01056192,
+        "mean_usd": 0.011153,
+        "mean_fast_usd": 0.011153,
         "mean_escalated_usd": 0.0,
-        "decomposition_check_usd": 0.01056192,
+        "decomposition_check_usd": 0.011153,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -83,17 +82,17 @@
           "mean_evidence_recall": 0.7,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 2743.5
+          "mean_packed_tokens": 2544.4
         },
         "metrics-generated": {
           "n": 5,
           "answerable_n": 5,
           "complete_coverage_count": 3,
           "complete_coverage_pct": 60.0,
-          "mean_evidence_recall": 0.8,
+          "mean_evidence_recall": 0.7,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 1824.0
+          "mean_packed_tokens": 1699.8
         },
         "novel-generated": {
           "n": 10,
@@ -103,7 +102,7 @@
           "mean_evidence_recall": 0.6,
           "escalation_count": 0,
           "escalation_pct": 0.0,
-          "mean_packed_tokens": 1882.2
+          "mean_packed_tokens": 1746.2
         }
       }
     },
@@ -112,56 +111,54 @@
       "answerable_n": 25,
       "unanswerable_n": 0,
       "hard_n": 25,
-      "evidence_recall_mean": 0.86,
-      "complete_coverage_count": 21,
-      "complete_coverage_pct": 84.0,
-      "hard_complete_coverage_count": 21,
-      "hard_complete_coverage_pct": 84.0,
-      "escalation_count": 24,
-      "escalation_rate_pct": 96.0,
+      "evidence_recall_mean": 0.92,
+      "complete_coverage_count": 23,
+      "complete_coverage_pct": 92.0,
+      "hard_complete_coverage_count": 23,
+      "hard_complete_coverage_pct": 92.0,
+      "escalation_count": 25,
+      "escalation_rate_pct": 100.0,
       "direct_fast_path_count": 0,
       "direct_fast_path_pct": 0.0,
-      "mean_packed_tokens": 4567.1,
-      "mean_input_tokens": 8897.8,
-      "mean_output_tokens": 1475.0,
-      "kv_cache_hit_rate_pct": 8.33,
-      "total_folded_tokens_saved": 5443,
+      "mean_packed_tokens": 4943.4,
+      "mean_input_tokens": 9442.9,
+      "mean_output_tokens": 1684.3,
+      "kv_cache_hit_rate_pct": 9.48,
+      "total_folded_tokens_saved": 9012,
       "mean_llm_calls": 1.04,
-      "warm_p50_ms": 598.62,
-      "warm_p95_ms": 1587.69,
-      "retrieval_p50_ms": 577.92,
-      "retrieval_p95_ms": 1576.8,
+      "warm_p50_ms": 1029.72,
+      "warm_p95_ms": 1773.03,
+      "retrieval_p50_ms": 954.26,
+      "retrieval_p95_ms": 1692.86,
       "cold_sample_size": 6,
-      "cold_p50_ms": 719.28,
-      "cold_p95_ms": 2020.46,
+      "cold_p50_ms": 1271.22,
+      "cold_p95_ms": 1907.86,
       "failure_taxonomy": {
-        "citation_validation_reject": 1,
-        "false_abstention": 1,
-        "packing_drop": 2,
-        "traversal_stall": 2
+        "packing_drop": 1,
+        "traversal_stall": 1
       },
       "live_metrics": {
-        "supported_accuracy_count": 22,
-        "supported_accuracy_pct": 88.0,
-        "hard_supported_accuracy_count": 22,
-        "hard_supported_accuracy_pct": 88.0,
+        "supported_accuracy_count": 25,
+        "supported_accuracy_pct": 100.0,
+        "hard_supported_accuracy_count": 25,
+        "hard_supported_accuracy_pct": 100.0,
         "false_answers_count": 0,
         "false_answers_pct": 0.0,
         "correct_abstentions_count": 0,
         "correct_abstentions_pct": 0.0,
         "citation_validity_pct": 100.0,
-        "mean_live_cost_usd": 0.01560983,
-        "mean_fast_live_cost_usd": 0.00811018,
-        "mean_escalated_live_cost_usd": 0.01592232,
-        "cost_per_correct_supported_usd": 0.01773845
+        "mean_live_cost_usd": 0.01706271,
+        "mean_fast_live_cost_usd": 0.0,
+        "mean_escalated_live_cost_usd": 0.01706271,
+        "cost_per_correct_supported_usd": 0.01706271
       },
       "simulated_cost_estimate": {
         "note": "Quarantined token-based synthetic projection using configured model rates, not live billing.",
         "pricing_model": "claude-haiku-5-5",
-        "mean_usd": 0.016273,
-        "mean_fast_usd": 0.008776,
-        "mean_escalated_usd": 0.01658537,
-        "decomposition_check_usd": 0.016273,
+        "mean_usd": 0.01786448,
+        "mean_fast_usd": 0.0,
+        "mean_escalated_usd": 0.01786448,
+        "decomposition_check_usd": 0.01786448,
         "decomposition_delta_usd": 0.0
       },
       "by_category": {
@@ -173,82 +170,82 @@
           "mean_evidence_recall": 1.0,
           "escalation_count": 10,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 4937.0
+          "mean_packed_tokens": 5194.0
         },
         "metrics-generated": {
           "n": 5,
           "answerable_n": 5,
-          "complete_coverage_count": 4,
-          "complete_coverage_pct": 80.0,
-          "mean_evidence_recall": 0.9,
+          "complete_coverage_count": 5,
+          "complete_coverage_pct": 100.0,
+          "mean_evidence_recall": 1.0,
           "escalation_count": 5,
           "escalation_pct": 100.0,
-          "mean_packed_tokens": 4495.2
+          "mean_packed_tokens": 4557.8
         },
         "novel-generated": {
           "n": 10,
           "answerable_n": 10,
-          "complete_coverage_count": 7,
-          "complete_coverage_pct": 70.0,
-          "mean_evidence_recall": 0.7,
-          "escalation_count": 9,
-          "escalation_pct": 90.0,
-          "mean_packed_tokens": 4233.2
+          "complete_coverage_count": 8,
+          "complete_coverage_pct": 80.0,
+          "mean_evidence_recall": 0.8,
+          "escalation_count": 10,
+          "escalation_pct": 100.0,
+          "mean_packed_tokens": 4885.7
         }
       }
     }
   },
   "paired_hybrid_vs_adaptive": {
     "basis": "live_supported_accuracy",
-    "fixed": 11,
+    "fixed": 10,
     "regressed": 0,
-    "both_ok": 11,
-    "both_fail": 3,
+    "both_ok": 15,
+    "both_fail": 0,
     "missed_escalations": 0,
-    "wasted_escalations": 13,
+    "wasted_escalations": 15,
     "cost_basis": "live_usd",
-    "adaptive_vs_hybrid_cost_ratio": 1.573,
+    "adaptive_vs_hybrid_cost_ratio": 1.643,
     "within_1_5x_target": false,
-    "break_even_p_for_1_0x_hybrid": 0.2324,
-    "break_even_p_for_1_5x_hybrid": 0.8676
+    "break_even_p_for_1_0x_hybrid": 0.6085,
+    "break_even_p_for_1_5x_hybrid": 0.9128
   },
   "bootstrap_95_ci": {
     "adaptive_vs_hybrid": {
       "complete_coverage": {
         "n": 25,
-        "diff": 0.24,
-        "ci_95_low": 0.08,
-        "ci_95_high": 0.4,
-        "won": 6,
+        "diff": 0.32,
+        "ci_95_low": 0.12,
+        "ci_95_high": 0.52,
+        "won": 8,
         "lost": 0,
-        "tied": 19
+        "tied": 17
       },
       "evidence_recall": {
         "n": 25,
-        "diff": 0.18,
-        "ci_95_low": 0.06,
-        "ci_95_high": 0.32,
-        "won": 6,
+        "diff": 0.26,
+        "ci_95_low": 0.1,
+        "ci_95_high": 0.42,
+        "won": 8,
         "lost": 0,
-        "tied": 19
+        "tied": 17
       },
       "packed_tokens": {
         "n": 25,
-        "diff": 2352.04,
-        "ci_95_low": 2022.515,
-        "ci_95_high": 2671.602,
-        "won": 24,
+        "diff": 2887.24,
+        "ci_95_low": 2608.273,
+        "ci_95_high": 3152.8,
+        "won": 25,
         "lost": 0,
-        "tied": 1
+        "tied": 0
       },
       "supported_accuracy": {
         "n": 25,
-        "diff": 0.44,
-        "ci_95_low": 0.24,
-        "ci_95_high": 0.64,
-        "won": 11,
+        "diff": 0.4,
+        "ci_95_low": 0.2,
+        "ci_95_high": 0.6,
+        "won": 10,
         "lost": 0,
-        "tied": 14
+        "tied": 15
       }
     }
   },
@@ -257,22 +254,22 @@
       "mode": "hybrid",
       "complete_coverage_pct": 60.0,
       "hard_complete_coverage_pct": 60.0,
-      "supported_accuracy_pct": 44.0,
-      "mean_packed_tokens": 2215.1,
-      "mean_cost_usd": 0.00992543,
+      "supported_accuracy_pct": 60.0,
+      "mean_packed_tokens": 2056.2,
+      "mean_cost_usd": 0.01038345,
       "cost_basis": "live_usd",
-      "warm_p95_ms": 473.47
+      "warm_p95_ms": 680.07
     },
     {
       "mode": "adaptive",
-      "complete_coverage_pct": 84.0,
-      "hard_complete_coverage_pct": 84.0,
-      "supported_accuracy_pct": 88.0,
-      "mean_packed_tokens": 4567.1,
-      "mean_cost_usd": 0.01560983,
+      "complete_coverage_pct": 92.0,
+      "hard_complete_coverage_pct": 92.0,
+      "supported_accuracy_pct": 100.0,
+      "mean_packed_tokens": 4943.4,
+      "mean_cost_usd": 0.01706271,
       "cost_basis": "live_usd",
-      "warm_p95_ms": 1587.69
+      "warm_p95_ms": 1773.03
     }
   ],
-  "live_eval_command": "RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/financebench_20_live30.jsonl --db .rag/financebench/fb20_voyage_fresh.sqlite3 --modes hybrid,adaptive"
+  "live_eval_command": "RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./eval/financebench_20_live30.jsonl --db .rag/financebench/fb20_voyage_r2.sqlite3 --modes hybrid,adaptive"
 }

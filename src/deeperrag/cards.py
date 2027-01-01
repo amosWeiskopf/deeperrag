@@ -84,6 +84,8 @@ def extract_query_name_terms(query: str) -> list[str]:
     names: list[str] = []
     for tok in _TOKEN_RE.findall(query):
         clean = tok.strip(".,'\"():;")
+        # Strip English possessive suffixes ("AES's" -> "AES", "3M's" -> "3M", "Boeing's" -> "Boeing")
+        clean = re.sub(r"(?:['\u2019]s|s['\u2019])$", lambda m: "s" if m.group(0).startswith("s") else "", clean, flags=re.IGNORECASE)
         if len(clean) < 2:
             continue
         low = clean.lower()

@@ -170,15 +170,32 @@ class AdaptiveRAGEngine:
             debug.route_decision = route_decision
             debug.initial_span_ids = [ev.span_id for ev in initial_evidence]
 
-        # Inspect top initial window matching mode's fast-path view for evidence check
+        # Inspect top initial window matching mode's fast-path view for evidence check.
+        # Keep uniquely pinned multi-page filings scoped during gap detection and traversal so
+        # generic words (e.g. "domestic", "USA") never trigger cross-company clue leakage.
         check_window_k = (
             self.config.retrieval.matched_top_k
             if active_mode == "hybrid_matched"
             else self.config.retrieval.fast_top_k
         )
+        is_multipage_initial = any(
+            (ev.start_page or 0) >= 8 for ev in initial_evidence[:check_window_k]
+        )
+        pinned_filing_scope = (
+            ScopeFilter(
+                doc_ids=routed_doc_ids,
+                path_prefix=scope.path_prefix if scope else None,
+                tags=scope.tags if scope else None,
+                revisions=scope.revisions if scope else None,
+            )
+            if (route_decision == "pinned" and routed_doc_ids and is_multipage_initial)
+            else None
+        )
+        check_scope = pinned_filing_scope if pinned_filing_scope is not None else scope
+
         t0 = time.monotonic()
         initial_check = check_evidence(
-            requirements, initial_evidence[:check_window_k], self.store, scope, self.config
+            requirements, initial_evidence[:check_window_k], self.store, check_scope, self.config
         )
         timings.evidence_check_ms = round((time.monotonic() - t0) * 1000.0, 2)
         if debug is not None:
@@ -196,9 +213,6 @@ class AdaptiveRAGEngine:
 
         # Skip pointless traversal if the only gap is an already-known missing index target with nothing to traverse
         # (never suppress escalation on multi-page filings that target primary statements or outline topics).
-        is_multipage_initial = any(
-            (ev.start_page or 0) >= 8 for ev in initial_evidence[:check_window_k]
-        )
         has_multipage_targets = is_multipage_initial and (
             bool(infer_statement_targets(question)) or bool(infer_outline_topics(question))
         )
@@ -225,14 +239,18 @@ class AdaptiveRAGEngine:
             # Keep traversal pinned to the uniquely identified company+year filing unless a cross-doc clue gap fired
             has_clue_gap = any(g.reason_code == "bridging_clue_unretrieved" for g in initial_check.gaps)
             traversal_scope = (
-                ScopeFilter(
-                    doc_ids=routed_doc_ids,
-                    path_prefix=scope.path_prefix if scope else None,
-                    tags=scope.tags if scope else None,
-                    revisions=scope.revisions if scope else None,
+                pinned_filing_scope
+                if pinned_filing_scope is not None
+                else (
+                    ScopeFilter(
+                        doc_ids=routed_doc_ids,
+                        path_prefix=scope.path_prefix if scope else None,
+                        tags=scope.tags if scope else None,
+                        revisions=scope.revisions if scope else None,
+                    )
+                    if (route_decision == "pinned" and routed_doc_ids and not has_clue_gap)
+                    else scope
                 )
-                if (route_decision == "pinned" and routed_doc_ids and not has_clue_gap)
-                else scope
             )
             expansion = expand_locally(
                 question=question,

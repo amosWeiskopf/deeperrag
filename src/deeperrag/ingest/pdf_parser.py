@@ -447,18 +447,28 @@ def parse_pdf(
                             )
                         )
                     )
-                    if caption_is_only_meta and blocks and blocks[-1].kind in ("paragraph", "heading") and len(blocks[-1].text) <= 220:
+                    has_generic_col_headers = any(
+                        str(h).startswith("Col ") for h in (item.get("headers") or [])
+                    )
+                    if (
+                        (caption_is_only_meta or has_generic_col_headers)
+                        and blocks
+                        and blocks[-1].kind in ("paragraph", "heading")
+                        and blocks[-1].end_page == phys_page
+                        and len(blocks[-1].text) <= (420 if has_generic_col_headers else 220)
+                    ):
                         prev_t = blocks[-1].text
                         if (
-                            blocks[-1].kind == "heading"
+                            has_generic_col_headers
+                            or blocks[-1].kind == "heading"
                             or re.search(
-                                r"\b(table|schedule|summary|financial|revenue|statement|supplemental|ebitda|ebitdar|segment|balance|cash flow|operations|income)\b",
+                                r"\b(table|schedule|summary|financial|revenue|statement|supplemental|ebitda|ebitdar|segment|balance|cash flow|operations|income|organic|reconciliation)\b",
                                 prev_t,
                                 re.I,
                             )
                             or _UNIT_LINE_RE.search(prev_t)
                         ):
-                            caption = f"{prev_t} | {caption}".strip(" |") if caption else prev_t
+                            caption = f"{prev_t} | {caption}".strip(" |") if (caption and prev_t not in caption) else (caption or prev_t)
                             um = _UNIT_LINE_RE.search(prev_t)
                             if um and not units:
                                 units = um.group(1).strip()

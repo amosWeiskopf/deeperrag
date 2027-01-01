@@ -25,6 +25,7 @@ from deeperrag.query_enhance import (
     OUTLINE_TOPIC_CUES,
     STATEMENT_SEARCH_QUERIES,
     STATEMENT_TARGETS,
+    expand_query_with_glossary,
     infer_outline_topics,
     infer_statement_targets,
     is_comparative_or_breakdown_query,
@@ -373,8 +374,10 @@ def expand_locally(
                     grp_sorted = sorted(grp, key=lambda s: s.order_index)
                     raw_sc = score_statement_group(grp_sorted, st_key)
                     if raw_sc >= min_req:
+                        # Strongly ensure Rank #1 routed document's primary statements always beat
+                        # any secondary candidate company's statements.
                         doc_rank_bonus = (
-                            2.0 if (primary_doc_id and grp_sorted[0].doc_id == primary_doc_id) else 0.0
+                            10.0 if (primary_doc_id and grp_sorted[0].doc_id == primary_doc_id) else 0.0
                         )
                         scored_groups.append((raw_sc + doc_rank_bonus, raw_sc, gkey, grp_sorted))
                 scored_groups.sort(key=lambda item: (-item[0], item[3][0].order_index))
@@ -416,7 +419,7 @@ def expand_locally(
                         break
                     added_this_round += fetch_node_leaves(nid, "statement_lookup")
 
-        # Priority 1c: Split-table siblings and boundary continuations
+        # Priority 1c: Split-table siblings, cross-page table continuations, and boundary continuations
         is_comp_q = is_comparative_or_breakdown_query(question)
         max_sib_reads_round = 8 if is_comp_q else 4
         max_sibs_per_table = 6 if is_comp_q else 2
@@ -429,6 +432,19 @@ def expand_locally(
                     got = fetch_node_leaves(gap.target_node_id, gap.reason_code)
                     added_this_round += got
                     table_sib_reads_this_round += got
+                    # If target is a next-page continuation table, fetch its sibling row blocks too
+                    if gap.reason_code == "next_page_table_continuation":
+                        t_spans = store.get_evidence_spans_for_nodes([gap.target_node_id], scope).get(
+                            gap.target_node_id, []
+                        )
+                        for tsp in t_spans:
+                            if tsp.is_table and tsp.table_id:
+                                for sib in store.get_table_sibling_spans(tsp.table_id, scope)[:4]:
+                                    if budget.remaining_node_reads() <= 0 or table_sib_reads_this_round >= max_sib_reads_round:
+                                        break
+                                    got2 = fetch_node_leaves(sib.node_id, "next_page_table_continuation")
+                                    added_this_round += got2
+                                    table_sib_reads_this_round += got2
                 if gap.source_node_id and table_sib_reads_this_round < max_sib_reads_round:
                     src_spans = store.get_evidence_spans_for_nodes([gap.source_node_id], scope).get(
                         gap.source_node_id, []
@@ -583,12 +599,47 @@ def expand_locally(
                         added_this_round += got
                         outline_reads_used += got
 
+        # Priority 1e: Targeted intra-document lookup for salient missing attributes on deep multi-page filings
+        deep_attr_gaps = [g for g in current_gaps if g.reason_code == "missing_attribute_deep"]
+        if deep_attr_gaps and candidate_doc_ids and budget.remaining_node_reads() > 0:
+            doc_scope_attr = ScopeFilter(
+                doc_ids=candidate_doc_ids[:2],
+                path_prefix=scope.path_prefix if scope else None,
+                tags=scope.tags if scope else None,
+                revisions=scope.revisions if scope else None,
+            )
+            attr_reads = 0
+            for dag in deep_attr_gaps[:2]:
+                if budget.remaining_node_reads() <= 0 or attr_reads >= 5:
+                    break
+                attr_q_exp, _ = expand_query_with_glossary(
+                    f"{dag.missing_item} {' '.join(requirements.attributes[:3])}",
+                    config.retrieval.glossary,
+                )
+                bm_hits = store.search_bm25_nodes(attr_q_exp, doc_scope_attr, {"leaf"}, top_k=8)
+                ordered_ah: list[tuple[int, int, str]] = []
+                for r_i, (nid, _) in enumerate(bm_hits):
+                    if nid in visited_nodes:
+                        continue
+                    m_meta = store.get_node_meta(nid, doc_scope_attr)
+                    if m_meta is None:
+                        continue
+                    d_pref = 0 if (primary_doc_id and m_meta.doc_id == primary_doc_id) else 1
+                    ordered_ah.append((d_pref, r_i, nid))
+                ordered_ah.sort()
+                for _, _, nid in ordered_ah[:3]:
+                    if budget.remaining_node_reads() <= 0 or attr_reads >= 5:
+                        break
+                    got = fetch_node_leaves(nid, "attr_lookup")
+                    added_this_round += got
+                    attr_reads += got
+
         # Priority 2: Targeted sub-queries for missing slots / comparison operands (bounded for low latency)
         missing_slot_gaps = [
             g
             for g in current_gaps
             if g.gap_type == GapType.MISSING_SLOT
-            and g.reason_code not in ("missing_statement", "missing_section_outline")
+            and g.reason_code not in ("missing_statement", "missing_section_outline", "missing_attribute_deep")
         ]
         for mg in missing_slot_gaps[:2]:
             if budget.remaining_node_reads() <= 0:

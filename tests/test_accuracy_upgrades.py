@@ -270,7 +270,50 @@ def test_grounding_parses_accounting_parens_multipliers_and_pairwise_arithmetic(
     )
     assert not ok_fake
 
+    # Question percentage threshold applied to a cited figure passes (20% of $66,608 = $13,322); fake still fails
+    sp_rev = _make_table_span(
+        "s_rev",
+        "tbl_seg",
+        "Aero 10-K > Segment Revenue",
+        "Units: (in millions) | Total revenues (2022) | $66,608",
+        page=62,
+    )
+    req_pct = analyze_query("Do any segments exceed 20% of FY2022 total revenue?")
+    ok_thresh, _ = _verify_claim_anti_laundering(
+        "The 20% threshold of $66,608 million is $13,322 million.",
+        ["Total revenues (2022) | $66,608"],
+        [],
+        req_pct,
+        [sp_rev],
+    )
+    assert ok_thresh
+    ok_bad_thresh, _ = _verify_claim_anti_laundering(
+        "The 20% threshold is $19,999 million.",
+        ["Total revenues (2022) | $66,608"],
+        [],
+        req_pct,
+        [sp_rev],
+    )
+    assert not ok_bad_thresh
+    ok_bad_pct, _ = _verify_claim_anti_laundering(
+        "Total revenues grew 99.9% in 2022.",
+        ["Total revenues (2022) | $66,608"],
+        [],
+        req_pct,
+        [sp_rev],
+    )
+    assert not ok_bad_pct
+
     # Resilient JSON repair closes a missing ']' before ,"calculations":[
     broken = '{"status":"answered","claims":[{"text":"Yes.","evidence":[]},"calculations":[],"missing_evidence":[]}'
     parsed = _parse_answer_json_resilient(broken)
     assert parsed is not None and parsed["status"] == "answered" and len(parsed["claims"]) == 1
+
+
+def test_possessive_entity_names_route_cleanly():
+    from deeperrag.cards import extract_query_name_terms
+
+    assert "aes" in extract_query_name_terms("What is AES's FY2022 return on assets?")
+    assert "3m" in extract_query_name_terms("Which segment dragged down 3M's overall growth?")
+    assert "boeing" in extract_query_name_terms("Is Boeing's business subject to cyclicality?")
+    assert "jnj" in extract_query_name_terms("Are JnJ's FY2022 financials high growth?")

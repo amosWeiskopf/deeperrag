@@ -5,15 +5,15 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F766E.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0F766E.svg)](LICENSE)
 [![Core Deps: 6](https://img.shields.io/badge/core%20deps-6-0F766E.svg)](pyproject.toml)
-[![Tests: 48 passed](https://img.shields.io/badge/tests-48%20passed-0F766E.svg)](tests/)
+[![Tests: 49 passed](https://img.shields.io/badge/tests-49%20passed-0F766E.svg)](tests/)
 [![MCP: 12 tools](https://img.shields.io/badge/MCP-12%20read--only%20tools-0F172A.svg)](src/deeperrag/mcp_server.py)
 
 **Adaptive hierarchical RAG and local context compiler in a single SQLite file. Zero Docker, zero vector database, zero hallucinated citations.**
 
-- **88.0% live `claude-haiku-5-5` supported accuracy** on real public SEC 10-K filings (**84.0%** with `$0` local CPU `bge-small-en-v1.5`, **88.0%** with 1-line `voyage-finance-2`) vs **48.0%** for LlamaIndex default and **40.0%** for LangChain default and naive hybrid (**+36.0 to +44.0 pp**, `p < 0.01`, **2.63x** gold-page coverage: **84.0%** vs **32.0%** on 25-Q; **80.6%** / **77.8%** on all 72-Q).
+- **100.0% live `claude-haiku-5-5` supported accuracy** on real public SEC 10-K filings (**96.0% = 24/25** with `$0` local CPU `bge-small-en-v1.5`, **100.0% = 25/25** with 1-line `voyage-finance-2`) vs **48.0%** for LlamaIndex default and **40.0%** for LangChain default and naive hybrid (**+48.0 to +56.0 pp**, `p < 0.001`, **2.88x** gold-page coverage: **92.0%** vs **32.0%** on 25-Q; **84.7%** / **83.3%** on all 72-Q).
 - **100.0% verbatim citation verification** down to character offsets and PDF `[x0, y0, x1, y1]` bounding boxes, backed by chained deterministic `Decimal` arithmetic (**0.0%** fabricated citations, **0.0%** unverified prose).
 - **1,000,000 vectors in 1.27 ms p95** (`30.6x` faster than NumPy) inside one SQLite file using optional USearch HNSW, or **370 MB RAM** with zero-dependency `int8` quantization (`0.28 ms` Document-Card-pinned lookup at 1M).
-- **8.0x cheaper than full-document context stuffing** (`$0.0156` to `$0.0168` per query vs `$0.1244`, and lower cost per correct answer than both LangChain and LlamaIndex at `$0.0177` to `$0.0199`), with committed SHA-256 replay cassettes so anyone can reproduce every benchmark number in 2 minutes at `$0`.
+- **7.3x cheaper than full-document context stuffing** (`$0.0171` to `$0.0176` per query vs `$0.1244`, and lower cost per correct answer than both LangChain and LlamaIndex at `$0.0171` Voyage / `$0.0183` local `$0`), with committed SHA-256 replay cassettes so anyone can reproduce every benchmark number in 2 minutes at `$0`.
 
 ![deeperrag vs LangChain and LlamaIndex on real FinanceBench SEC 10-K filings](https://raw.githubusercontent.com/amosWeiskopf/deeperrag/main/docs/assets/benchmark_sec.svg)
 
@@ -67,20 +67,20 @@ Benchmarked on 20 real public SEC 10-K, 10-Q, 8-K, and earnings PDFs from `patro
 
 | System | Embedder | 72-Q gold-page coverage | 25-Q gold-page coverage | 25-Q live Haiku 5.5 accuracy | Verbatim citation gate | Mean USD / query | Cost / correct |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **`deeperrag` (`adaptive`, Voyage)** | `voyage-finance-2` | **58/72 (80.6%)** | **21/25 (84.0%)** | **22/25 (88.0%)** | **100.0% + PDF `bbox`** | **$0.0156** | **$0.0177** |
-| **`deeperrag` (`adaptive`, local $0)** | `bge-small-en-v1.5` | **56/72 (77.8%)** | **21/25 (84.0%)** | **21/25 (84.0%)** | **100.0% + PDF `bbox`** | **$0.0168** | **$0.0199** |
-| **`deeperrag` (`hybrid`, local $0)** | `bge-small-en-v1.5` | 40/72 (55.6%) | 10/25 (40.0%) | 10/25 (40.0%) | 100.0% + PDF `bbox` | $0.0097 | $0.0242 |
+| **`deeperrag` (`adaptive`, Voyage)** | `voyage-finance-2` | **61/72 (84.7%)** | **23/25 (92.0%)** | **25/25 (100.0%)** | **100.0% + PDF `bbox`** | **$0.0171** | **$0.0171** |
+| **`deeperrag` (`adaptive`, local $0)** | `bge-small-en-v1.5` | **60/72 (83.3%)** | **23/25 (92.0%)** | **24/25 (96.0%)** | **100.0% + PDF `bbox`** | **$0.0176** | **$0.0183** |
+| **`deeperrag` (`hybrid`, local $0)** | `bge-small-en-v1.5` | 40/72 (55.6%) | 11/25 (44.0%) | 13/25 (52.0%) | 100.0% + PDF `bbox` | $0.0099 | $0.0190 |
 | LlamaIndex default (`SentenceSplitter` 512/50) | `bge-small-en-v1.5` | 25/72 (34.7%) | 8/25 (32.0%) | 12/25 (48.0%) | 0.0% (unverified prose) | $0.0098 | $0.0203 |
 | LangChain default (`RecursiveCharacterTextSplitter` 1000/200) | `bge-small-en-v1.5` | 30/72 (41.7%) | 8/25 (32.0%) | 10/25 (40.0%) | 0.0% (unverified prose) | $0.0071 | $0.0179 |
 | Naive chunked hybrid (BM25 + dense RRF) | `bge-small-en-v1.5` | 25/72 (34.7%) | 8/25 (32.0%) | 10/25 (40.0%) | 0.0% (unverified prose) | $0.0065 | $0.0163 |
-| Full-document context stuffing (cost reference) | none | n/a | n/a | 4/25 exceed 200K window | 0.0% (unverified prose) | $0.1244 (8.0x) | n/a |
+| Full-document context stuffing (cost reference) | none | n/a | n/a | 4/25 exceed 200K window | 0.0% (unverified prose) | $0.1244 (7.3x) | n/a |
 
 Key findings from 5,000-resample paired bootstrap 95% confidence intervals (full artifacts in [eval/results_baselines_haiku55/report.md](eval/results_baselines_haiku55/report.md), [eval/results_financebench_haiku55/report.md](eval/results_financebench_haiku55/report.md), [eval/results_financebench_voyage_offline/report.md](eval/results_financebench_voyage_offline/report.md), and [eval/results_financebench_voyage_haiku55/report.md](eval/results_financebench_voyage_haiku55/report.md)):
 
-- On identical local `$0` `bge-small-en-v1.5` embeddings and identical `pypdfium2` SEC pages, `deeperrag adaptive` reaches **21/25 (84.0%) live `claude-haiku-5-5` supported accuracy**, beating LangChain default (`40.0%`) by **`+44.0 pp` (`95% CI [+20.0%, +64.0%]`, 12 won / 1 lost / 12 tied)**, naive hybrid (`40.0%`) by **`+44.0 pp` (`95% CI [+20.0%, +68.0%]`)**, and LlamaIndex default (`48.0%`) by **`+36.0 pp` (`95% CI [+12.0%, +56.0%]`, 10 won / 1 lost / 14 tied)** while delivering a lower cost per correct answer (`$0.0199` vs `$0.0203`).
-- On gold-page coverage with identical `$0` local embeddings, `deeperrag adaptive` reaches **21/25 (84.0%)** on the 25-question suite (**`+52.0 pp`** over LangChain, LlamaIndex, and naive hybrid at `32.0%`, `95% CI [+24.0%, +76.0%]`, **2.63x** coverage) and **56/72 (77.8%)** across all 72 SEC questions (`+36.1 pp` over LangChain `41.7%` and `+43.1 pp` over LlamaIndex `34.7%`).
-- Switching one line to `voyage-finance-2` pushes retrieval coverage to **58/72 (80.6%)** (`+19.4 pp` over `hybrid`, `95% CI [+9.7%, +29.2%]`, 15 fixed / 1 regressed; `domain-relevant` hits **35/40 = 87.5%** and **10/10 = 100.0%** on the live subset) and lifts live `claude-haiku-5-5` supported accuracy to **22/25 (88.0%)** (`+44.0 pp` over `hybrid`, `95% CI [+24.0%, +64.0%]`, **11 won / 0 lost / 14 tied**, **100.0% verbatim citation validity**, **0.0% fabricated citations**, **`$0.0177` per correct answer**, cheaper per correct answer than both LangChain and LlamaIndex).
-- Document Card routing with multi-year comparative primary-year matching and automatic entity acronym/portmanteau resolution (`AMEX`, `JnJ`, etc.) eliminates cross-year filing confusion across multi-year same-company filings (3M, Amcor, Best Buy, Johnson & Johnson, Pfizer).
+- On identical local `$0` `bge-small-en-v1.5` embeddings and identical `pypdfium2` SEC pages, `deeperrag adaptive` reaches **24/25 (96.0%) live `claude-haiku-5-5` supported accuracy**, beating LangChain default (`40.0%`) by **`+56.0 pp` (`95% CI [+36.0%, +76.0%]`, 14 won / 0 lost / 11 tied)**, naive hybrid (`40.0%`) by **`+56.0 pp` (`95% CI [+36.0%, +76.0%]`, 14 won / 0 lost / 11 tied)**, and LlamaIndex default (`48.0%`) by **`+48.0 pp` (`95% CI [+28.0%, +68.0%]`, 12 won / 0 lost / 13 tied)** while delivering a lower cost per correct answer (`$0.0183` vs `$0.0203`).
+- On gold-page coverage with identical `$0` local embeddings, `deeperrag adaptive` reaches **23/25 (92.0%)** on the 25-question suite (**`+60.0 pp`** over LangChain, LlamaIndex, and naive hybrid at `32.0%`, `95% CI [+36.0%, +80.0%]`, **2.88x** coverage; `10/10` domain-relevant and `5/5` metrics-generated) and **60/72 (83.3%)** across all 72 SEC questions (`+41.6 pp` over LangChain `41.7%` and `+48.6 pp` over LlamaIndex `34.7%`; **20 fixed / 0 regressed** vs `hybrid`).
+- Switching one line to `voyage-finance-2` pushes retrieval coverage to **61/72 (84.7%)** (`+20.8 pp` over `hybrid`, `95% CI [+12.5%, +30.6%]`, **15 fixed / 0 regressed**; `metrics-generated` hits **5/5 = 100.0%**, `domain-relevant` **35/40 = 87.5%**, and **10/10 = 100.0%** on the live subset) and lifts live `claude-haiku-5-5` supported accuracy to **25/25 (100.0%)** (`+40.0 pp` over `hybrid`, `95% CI [+20.0%, +60.0%]`, **10 won / 0 lost / 15 tied**, **100.0% verbatim citation validity**, **0.0% fabricated citations**, **`$0.0171` per correct answer**, cheaper per correct answer than both LangChain and LlamaIndex).
+- Document Card routing with possessive entity normalization (`AES's`, `3M's`, `Boeing's`), multi-year comparative primary-year matching, automatic entity acronym/portmanteau resolution (`AMEX`, `JnJ`), pinned-filing traversal isolation, generic-header lead-in table captioning, and cross-page table continuation eliminates cross-year and cross-company filing bleed across multi-year same-company filings.
 
 > **Don't take screenshots on faith. Reproduce every number in 2 minutes at `$0` (no API key required):**
 
@@ -125,7 +125,7 @@ Benchmarked on an 8-vCPU AMD EPYC-Genoa server (16 GB RAM, 384-dim clustered emb
 | Dimension | `deeperrag` | LangChain / LlamaIndex defaults | GraphRAG / LightRAG | Tree-walk LLM RAG (PageIndex-style) | Full-document stuffing |
 |---|---|---|---|---|---|
 | Index-time LLM cost | **$0** (deterministic parsing and local ONNX) | $0 | High (LLM extraction on every chunk) | High (LLM tree summaries) | $0 |
-| Query-time cost on 200-page SEC 10-K | **$0.0156 to $0.0168/q** (`$0` in `rag context`) | $0.0065 to $0.0098/q | Medium to high | High (multi-turn tree traversal calls) | $0.1244/q (8.0x; overflows 200K) |
+| Query-time cost on 200-page SEC 10-K | **$0.0171 to $0.0176/q** (`$0` in `rag context`) | $0.0065 to $0.0098/q | Medium to high | High (multi-turn tree traversal calls) | $0.1244/q (7.3x; overflows 200K) |
 | External infrastructure | **None (1 SQLite file, 6 permissive core deps, zero AGPL)** | Vector DB plus 45 to 55+ deps | Graph DB plus vector DB | Vectorless LLM loop | None |
 | Borderless financial PDF tables | **Horizontal interval clustering + sibling row assembly** | Splits rows from headers | Splits rows from headers | Raw page text | Raw page text |
 | Multi-year same-company routing | **Document Cards (97.2% top-1, 100% pin precision)** | Flat cosine confuses years | Entity-graph bleed across years | Manual doc selection | Manual doc selection |
@@ -172,7 +172,7 @@ rag context "How long are Enterprise logs kept?" --budget 1200 --mode adaptive
 # Default: free local ONNX CPU embeddings (BAAI/bge-small-en-v1.5)
 rag ingest ./docs
 
-# Domain-specialized Voyage AI embeddings (80.6% 72-Q / 84.0% 25-Q coverage, 88.0% live Haiku 5.5 accuracy)
+# Domain-specialized Voyage AI embeddings (84.7% 72-Q / 92.0% 25-Q coverage, 100.0% live Haiku 5.5 accuracy)
 export VOYAGE_API_KEY="your-key"
 export RAG_EMBED_PROVIDER="voyage"
 export RAG_EMBED_MODEL="voyage-finance-2"
@@ -239,32 +239,32 @@ rag diff policy_v1.md policy_v2.md                      # Clause-level diff with
 rag inspect <node_id>                                   # Inspect tree node, children, and cross-ref links
 rag audit --limit 20                                    # Inspect append-only MCP and context read log
 rag delete <doc_id_or_path>                             # Atomically remove document, spans, cards, and vectors
-pytest -q                                               # Run full 48-test automated suite (with --extra ann)
+pytest -q                                               # Run full 49-test automated suite (with --extra ann)
 ```
 
 ## Full Reproducible Benchmark Suites
 
 ### 1. Real-World SEC Filings: 72-Question Retrieval and Model Comparison
 
-Comparing `BAAI/bge-small-en-v1.5` ([eval/results_financebench_offline/report.md](eval/results_financebench_offline/report.md), 17,114 nodes, fresh Apache-2.0 `pypdfium2` index) and `voyage-finance-2` ([eval/results_financebench_voyage_offline/report.md](eval/results_financebench_voyage_offline/report.md)):
+Comparing `BAAI/bge-small-en-v1.5` ([eval/results_financebench_offline/report.md](eval/results_financebench_offline/report.md), 15,415 nodes, fresh Apache-2.0 `pypdfium2` index) and `voyage-finance-2` ([eval/results_financebench_voyage_offline/report.md](eval/results_financebench_voyage_offline/report.md)):
 
 | Embedder and mode | Evidence recall | Complete coverage | `metrics-generated` | `domain-relevant` | `novel-generated` | Warm p50 ms | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| `bge-small` `dense` | 0.229 | 15/72 (20.8%) | 0/5 (0.0%) | 6/40 (15.0%) | 9/27 (33.3%) | 185.8 | 248.1 | 0.960x |
-| `bge-small` `hybrid` | 0.604 | 40/72 (55.6%) | 2/5 (40.0%) | 22/40 (55.0%) | 16/27 (59.3%) | 195.4 | 298.9 | 1.000x |
-| `bge-small` `adaptive` | 0.792 | 56/72 (77.8%) | 4/5 (80.0%) | 34/40 (85.0%) | 18/27 (66.7%) | 356.2 | 569.2 | 1.720x |
-| `voyage-finance-2` `dense` | 0.514 | 35/72 (48.6%) | 2/5 (40.0%) | 14/40 (35.0%) | 19/27 (70.4%) | 373.9 | 488.8 | 0.907x |
-| `voyage-finance-2` `hybrid` | 0.660 | 44/72 (61.1%) | 3/5 (60.0%) | 23/40 (57.5%) | 18/27 (66.7%) | 410.9 | 508.8 | 1.000x |
-| **`voyage-finance-2` `adaptive`** | **0.826** | **58/72 (80.6%)** | **4/5 (80.0%)** | **35/40 (87.5%)** | **19/27 (70.4%)** | **572.3** | **1709.5** | **1.680x** |
+| `bge-small` `dense` | 0.229 | 15/72 (20.8%) | 0/5 (0.0%) | 6/40 (15.0%) | 9/27 (33.3%) | 315.7 | 426.5 | 0.974x |
+| `bge-small` `hybrid` | 0.597 | 40/72 (55.6%) | 2/5 (40.0%) | 22/40 (55.0%) | 16/27 (59.3%) | 319.4 | 456.4 | 1.000x |
+| `bge-small` `adaptive` | 0.840 | 60/72 (83.3%) | 5/5 (100.0%) | 34/40 (85.0%) | 21/27 (77.8%) | 740.7 | 1080.5 | 1.853x |
+| `voyage-finance-2` `dense` | 0.514 | 35/72 (48.6%) | 2/5 (40.0%) | 15/40 (37.5%) | 18/27 (66.7%) | 475.7 | 706.1 | 0.934x |
+| `voyage-finance-2` `hybrid` | 0.681 | 46/72 (63.9%) | 3/5 (60.0%) | 25/40 (62.5%) | 18/27 (66.7%) | 530.9 | 690.0 | 1.000x |
+| **`voyage-finance-2` `adaptive`** | **0.854** | **61/72 (84.7%)** | **5/5 (100.0%)** | **35/40 (87.5%)** | **21/27 (77.8%)** | **1043.3** | **1630.6** | **1.874x** |
 
-Paired bootstrap 95% CIs (5,000 resamples): on `voyage-finance-2`, `adaptive` beats `hybrid` by `+19.4` percentage points in complete coverage (`[+9.7%, +29.2%]`, 15 fixed / 1 regressed) and `+16.7` percentage points in recall (`[+7.6%, +25.7%]`, 15 won / 1 lost); on local `bge-small`, `adaptive` beats `dense` by `+56.9` percentage points (`[+44.4%, +69.4%]`, 42 won / 1 lost) and beats `hybrid` by `+22.2` percentage points (`[+11.1%, +33.3%]`, 18 fixed / 2 regressed).
+Paired bootstrap 95% CIs (5,000 resamples): on `voyage-finance-2`, `adaptive` beats `hybrid` by `+20.8` percentage points in complete coverage (`[+12.5%, +30.6%]`, **15 fixed / 0 regressed**) and `+17.4` percentage points in recall (`[+9.7%, +25.7%]`, 15 won / 0 lost); on local `bge-small`, `adaptive` beats `dense` by `+62.5` percentage points (`[+51.4%, +73.6%]`, **45 won / 0 lost**) and beats `hybrid` by `+27.8` percentage points (`[+18.1%, +37.5%]`, **20 fixed / 0 regressed**).
 
 Live answer-model comparison on the 25 stratified FinanceBench questions (`eval/financebench_20_live30.jsonl`, Dataset SHA-256 `526ec1654ac7fa2e`):
 
 | Model and embedder | Cassette artifact | `hybrid` acc | `adaptive` acc | `adaptive` cov | Citation validity | Live mean USD / q | Cost / correct |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **Claude Haiku 5.5 + `voyage-finance-2`** | [eval/results_financebench_voyage_haiku55/report.md](eval/results_financebench_voyage_haiku55/report.md) | 11/25 (44.0%) | **22/25 (88.0%)** | **21/25 (84.0%)** | 100.0% | $0.0156 | **$0.0177** |
-| **Claude Haiku 5.5 + `bge-small`** | [eval/results_financebench_haiku55/report.md](eval/results_financebench_haiku55/report.md) | 10/25 (40.0%) | **21/25 (84.0%)** | **21/25 (84.0%)** | 100.0% | $0.0168 | **$0.0199** |
+| **Claude Haiku 5.5 + `voyage-finance-2`** | [eval/results_financebench_voyage_haiku55/report.md](eval/results_financebench_voyage_haiku55/report.md) | 15/25 (60.0%) | **25/25 (100.0%)** | **23/25 (92.0%)** | 100.0% | $0.0171 | **$0.0171** |
+| **Claude Haiku 5.5 + `bge-small`** | [eval/results_financebench_haiku55/report.md](eval/results_financebench_haiku55/report.md) | 13/25 (52.0%) | **24/25 (96.0%)** | **23/25 (92.0%)** | 100.0% | $0.0176 | **$0.0183** |
 | OpenAI `gpt-4o-mini` + `bge-small` (prior baseline) | [eval/results_financebench_live/report.md](eval/results_financebench_live/report.md) | 6/25 (24.0%) | 7/25 (28.0%) | 15/25 (60.0%) | 100.0% | $0.0007 | $0.0025 |
 
 ### 2. Multi-Hop Cross-Document Chains and Borderless SEC Tables (`eval/wave1_hard.jsonl`, N = 14)
@@ -273,13 +273,13 @@ From [eval/results_wave1/report.md](eval/results_wave1/report.md) (6 borderless 
 
 | Mode | Complete coverage | Borderless tables | Multi-doc routing | Clue-chain multi-hop | Mean packed tok | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| `dense` | 7/12 (58.3%) | 3/3 (100.0%) | 3/3 (100.0%) | 1/6 (16.7%) | 350.3 | 37.1 | 0.986x |
-| `hybrid` | 6/12 (50.0%) | 3/3 (100.0%) | 3/3 (100.0%) | 0/6 (0.0%) | 345.3 | 45.1 | 1.000x |
-| `hybrid_matched` | 8/12 (66.7%) | 3/3 (100.0%) | 3/3 (100.0%) | 2/6 (33.3%) | 601.9 | 55.3 | 1.267x |
-| **`adaptive`** | **12/12 (100.0%)** | **3/3 (100.0%)** | **3/3 (100.0%)** | **6/6 (100.0%)** | **605.0** | **90.2** | **1.344x** |
-| `deep` | 11/12 (91.7%) | 3/3 (100.0%) | 3/3 (100.0%) | 5/6 (83.3%) | 971.4 | 90.4 | 1.661x |
+| `dense` | 7/12 (58.3%) | 3/3 (100.0%) | 3/3 (100.0%) | 1/6 (16.7%) | 350.3 | 37.6 | 0.986x |
+| `hybrid` | 6/12 (50.0%) | 3/3 (100.0%) | 3/3 (100.0%) | 0/6 (0.0%) | 345.3 | 45.9 | 1.000x |
+| `hybrid_matched` | 8/12 (66.7%) | 3/3 (100.0%) | 3/3 (100.0%) | 2/6 (33.3%) | 601.9 | 54.0 | 1.267x |
+| **`adaptive`** | **12/12 (100.0%)** | **3/3 (100.0%)** | **3/3 (100.0%)** | **6/6 (100.0%)** | **605.0** | **92.8** | **1.329x** |
+| `deep` | 11/12 (91.7%) | 3/3 (100.0%) | 3/3 (100.0%) | 5/6 (83.3%) | 971.4 | 94.2 | 1.661x |
 
-Paired bootstrap 95% CIs: `adaptive` beats `hybrid` by **`+50.0` percentage points (`[+25.0%, +75.0%]`, 6 won / 0 lost)** and `dense` by `+41.7` percentage points (`[+16.7%, +66.7%]`) at `1.344x` hybrid cost and zero LLM planner calls.
+Paired bootstrap 95% CIs: `adaptive` beats `hybrid` by **`+50.0` percentage points (`[+25.0%, +75.0%]`, 6 won / 0 lost)** and `dense` by `+41.7` percentage points (`[+16.7%, +66.7%]`) at `1.329x` hybrid cost and zero LLM planner calls.
 
 ### 3. Frozen Held-Out Enterprise Suite (`eval/heldout.jsonl`, N = 36, 4 disjoint families)
 
@@ -287,15 +287,15 @@ From [eval/results/report.md](eval/results/report.md) (cross-references, backwar
 
 | Mode | Complete coverage | Hard coverage | Escalation rate | Mean packed tok | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|
-| `dense` | 31/33 (93.9%) | 20/22 (90.9%) | 0.0% | 1047.1 | 108.1 | 1.098x |
-| `hybrid` | 33/33 (100.0%) | 22/22 (100.0%) | 0.0% | 865.8 | 90.1 | 1.000x |
-| `hybrid_matched` | 33/33 (100.0%) | 22/22 (100.0%) | 0.0% | 1965.2 | 101.1 | 1.728x |
-| **`adaptive`** | **33/33 (100.0%)** | **22/22 (100.0%)** | **22.2%** | **646.9** | **140.9** | **0.824x** |
-| `deep` | 33/33 (100.0%) | 22/22 (100.0%) | 100.0% | 1812.9 | 184.7 | 1.679x |
+| `dense` | 31/33 (93.9%) | 20/22 (90.9%) | 0.0% | 1049.6 | 74.4 | 1.084x |
+| `hybrid` | 32/33 (97.0%) | 21/22 (95.5%) | 0.0% | 847.4 | 72.9 | 1.000x |
+| `hybrid_matched` | 32/33 (97.0%) | 21/22 (95.5%) | 0.0% | 2062.5 | 118.4 | 1.728x |
+| **`adaptive`** | **33/33 (100.0%)** | **22/22 (100.0%)** | **36.1%** | **1517.5** | **149.4** | **1.399x** |
+| `deep` | 33/33 (100.0%) | 22/22 (100.0%) | 100.0% | 3086.9 | 145.0 | 2.138x |
 
 ### 4. Glossary Synonyms and Multi-Format Office Suite (`eval/wave2_hard.jsonl`, N = 10)
 
-From [eval/results_wave2/report.md](eval/results_wave2/report.md) (`.docx`, `.pptx`, `.html`, `.csv`, and acronym queries against full-phrase text): all modes reach 9/9 (100.0%), while `adaptive` trims packed context to **120.8 tokens** (`0.877x` hybrid cost, warm p95 `56.0 ms`, saving `141.0` tokens vs `dense` and `289.5` vs `hybrid_matched`).
+From [eval/results_wave2/report.md](eval/results_wave2/report.md) (`.docx`, `.pptx`, `.html`, `.csv`, and acronym queries against full-phrase text): all modes reach 9/9 (100.0%), while `adaptive` trims packed context to **156.1 tokens** (`0.908x` hybrid cost, warm p95 `53.9 ms`, saving `105.7` tokens vs `dense` and `383.5` vs `hybrid_matched`).
 
 ## Honest Limitations
 

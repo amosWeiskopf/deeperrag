@@ -909,6 +909,32 @@ class IndexStore:
                     out.append(meta)
         return out
 
+    def list_page_table_spans(
+        self,
+        doc_id: str,
+        page: int,
+        scope: ScopeFilter | None = None,
+        limit: int = 8,
+    ) -> list[EvidenceSpan]:
+        """Returns table spans on a specific physical page of a document (for cross-page table continuations)."""
+        allowed = self.resolve_allowed_doc_ids(scope)
+        if allowed is not None and doc_id not in allowed:
+            return []
+        rows = self._conn.execute(
+            """
+            SELECT s.*, n.heading_path, n.order_index,
+                   d.title AS doc_title, d.source_path, d.doc_version, d.effective_date
+            FROM spans s
+            JOIN nodes n ON n.node_id = s.node_id
+            JOIN documents d ON d.doc_id = s.doc_id
+            WHERE s.doc_id = ? AND s.start_page = ? AND s.is_table = 1
+            ORDER BY n.order_index ASC
+            LIMIT ?
+            """,
+            (doc_id, page, limit),
+        ).fetchall()
+        return [self._row_to_evidence_span(r) for r in rows]
+
     def _row_to_evidence_span(self, row: sqlite3.Row) -> EvidenceSpan:
         return EvidenceSpan(
             span_id=str(row["span_id"]),

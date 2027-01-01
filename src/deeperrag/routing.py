@@ -875,12 +875,36 @@ def check_evidence(
                         )
                     )
 
-    # 1c. Missing document outline section for deep multi-page narrative / footnote queries
+    # 1c. Missing document outline section or missing salient query attribute on deep multi-page filings
     is_long_multipage = any((ev.start_page or 0) >= 12 for ev in evidence)
     outline_topics = infer_outline_topics(req.question) if is_long_multipage else []
     already_descended_outline = any(
-        ev.source_channel == "traversal:outline_descent" for ev in evidence
+        ev.source_channel in ("traversal:outline_descent", "traversal:attr_lookup")
+        for ev in evidence
     )
+    _GENERIC_DEEP_ATTRS = frozenset(
+        {
+            "based", "using", "fiscal", "company", "report", "reported", "financials",
+            "financial", "overall", "business", "profile", "metric", "useful", "relevant",
+            "healthy", "stable", "trend", "change", "between", "roughly", "primary",
+            "major", "largest", "highest", "lowest", "worst", "best", "materially",
+            "important", "ongoing", "performed", "represented", "represent", "exclude",
+            "impact", "please", "state", "explain", "information", "provided", "primarily",
+            "mentioned", "historical", "historically", "consistent", "fluctuating", "subject",
+            "growth", "company", "companies", "segments", "segment", "large", "small", "three",
+            "main", "period", "market", "domestic", "region", "product", "products", "service",
+            "services", "category", "categories", "topline", "performance", "during",
+        }
+    )
+    top8_text_low = " ".join(ev.original_text.lower() for ev in evidence[:8])
+    missing_salient_attrs = [
+        attr
+        for attr in req.attributes[:5]
+        if (len(attr) >= 5 or attr in DEFAULT_GLOSSARY)
+        and attr not in _GENERIC_DEEP_ATTRS
+        and not _contains_term(top8_text_low, attr)
+    ]
+
     if outline_topics and not already_descended_outline:
         topic_kws: list[str] = []
         for topic in outline_topics:
@@ -892,7 +916,7 @@ def check_evidence(
             for ev in evidence[:8]
             if any(kw in ev.heading_path.lower() for kw in topic_kws)
         )
-        if strong_heading_hits < 2 or not result.bound_span_ids:
+        if strong_heading_hits < 2 or not result.bound_span_ids or bool(missing_salient_attrs):
             result.gaps.append(
                 Gap(
                     gap_type=GapType.MISSING_SLOT,
@@ -902,6 +926,16 @@ def check_evidence(
                         "is not strongly covered in initial hits."
                     ),
                     missing_item=",".join(outline_topics),
+                )
+            )
+    if is_long_multipage and missing_salient_attrs and not already_descended_outline:
+        for m_attr in missing_salient_attrs[:2]:
+            result.gaps.append(
+                Gap(
+                    gap_type=GapType.MISSING_SLOT,
+                    reason_code="missing_attribute_deep",
+                    description=f"Salient query concept '{m_attr}' is absent from initial top hits.",
+                    missing_item=m_attr,
                 )
             )
 
@@ -1199,6 +1233,43 @@ def check_evidence(
                             target_node_id=unseen[0].node_id,
                         )
                     )
+
+    # 4b. Cross-page reconciliation / financial table continuation (page P -> page P+1)
+    if is_multipage_filing:
+        present_pages = {(ev.doc_id, ev.start_page) for ev in evidence if ev.start_page is not None}
+        seen_next_pages: set[tuple[str, int]] = set()
+        for ev in evidence[:8]:
+            if ev.start_page is None:
+                continue
+            ev_low = f"{ev.heading_path} {ev.original_text[:400]}".lower()
+            is_recon_or_sched = any(
+                k in ev_low
+                for k in (
+                    "reconciliation of non-gaap",
+                    "reconciliation of adjusted",
+                    "adjusted ebitda",
+                    "worldwide sales change",
+                    "the following table reconciles",
+                )
+            )
+            if not is_recon_or_sched:
+                continue
+            next_p = ev.start_page + 1
+            if (ev.doc_id, next_p) in present_pages or (ev.doc_id, next_p) in seen_next_pages:
+                continue
+            next_tbls = store.list_page_table_spans(ev.doc_id, next_p, scope, limit=4)
+            if next_tbls:
+                seen_next_pages.add((ev.doc_id, next_p))
+                result.gaps.append(
+                    Gap(
+                        gap_type=GapType.INCOMPLETE_TABLE_OR_BOUNDARY,
+                        reason_code="next_page_table_continuation",
+                        description=f"Financial reconciliation/schedule on p. {ev.start_page} continues on p. {next_p}.",
+                        missing_item=f"p. {next_p} continuation table",
+                        source_node_id=ev.node_id,
+                        target_node_id=next_tbls[0].node_id,
+                    )
+                )
 
     # 5. Class 5: CONFLICTING_EVIDENCE
     # Group bound spans by normalized value signature for the primary queried entity/attribute

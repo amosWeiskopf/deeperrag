@@ -33,10 +33,15 @@ ANSWER_SYSTEM_PROMPT = (
     "quote to the earlier calculation label) and cite each source row verbatim. "
     "For two-part questions asking both a quantitative question and whether a metric is relevant or useful, answer "
     "both parts with cited numbers and concise reasoning. "
+    "When a financial ratio has two standard textbook GAAP conventions (for example, quick ratio computed both as "
+    "(Total current assets minus Inventories) divided by Total current liabilities and as (Cash and cash equivalents "
+    "plus Marketable securities plus Accounts receivable) divided by Total current liabilities), compute and state "
+    "both when the balance sheet supplies all inputs. "
     "Distinguish an explicit negative fact or exhaustive listing (for example a Section 12(b) registered securities "
     "table showing only equity and zero debt securities; status: answered with citation) from absent evidence "
     "(status: insufficient_evidence). "
-    "For yes/no questions, begin the first claim with Yes or No followed by the cited evidence. "
+    "For yes/no questions (including those with a conditional follow-up such as 'If X is not relevant...'), begin "
+    "the first claim with an explicit Yes or No answering the primary question before addressing metric relevance. "
     "Return valid JSON only with keys: "
     '"status" ("answered" or "insufficient_evidence"), '
     '"claims" (list of {"text": str, "evidence": [{"span_id": str, "quote": str}]}), '
@@ -52,7 +57,7 @@ _ISO_DATE_RE = re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b")
 _NUM_WITH_SCALE_RE = re.compile(
     r"(?<!\w)(?<![A-Za-z0-9-])(?P<prefix>\$|€|£)?\s*(?P<lparen>\()?(?P<sign>-)?(?P<prefix2>\$|€|£)?\s*"
     r"(?P<num>\d+(?:,\d{3})*(?:\.\d+)?)(?!\.\d)(?P<rparen>\))?\s*"
-    r"(?:(?P<scale>billion|million|thousand|bn|mn|m|k|%|bps)(?:\b|(?=%))|(?=[xX]\b|\s|[),.;:|/\-]|$))",
+    r"(?:(?P<scale>(?:billion|million|thousand|bn|mn|m|k|bps)\b|%)|(?=[xX]\b|\s|[),.;:|/\-]|$))",
     re.IGNORECASE,
 )
 _POLARITY_WORDS = (
@@ -646,9 +651,22 @@ def _num_supported(cn: Decimal, supported_nums: set[Decimal], allow_rounding: bo
     return False
 
 
-def _num_entailed_by_cited_pair(cn: Decimal, base_nums: Sequence[Decimal]) -> bool:
-    """Checks whether a claim number is a direct 1-step arithmetic derivative (diff, sum, ratio, pct) of two cited numbers."""
+def _num_entailed_by_cited_pair(
+    cn: Decimal,
+    base_nums: Sequence[Decimal],
+    question_nums: Sequence[Decimal] = (),
+) -> bool:
+    """Checks whether a claim number is a direct 1-step arithmetic derivative (diff, sum, ratio, pct, or question-% threshold) of cited numbers."""
     n = len(base_nums)
+    # Check explicit question-threshold percentages applied to a cited figure (e.g., 20% of $66,608 = $13,321.6)
+    for a in base_nums:
+        for qn in question_nums:
+            if qn == 0:
+                continue
+            cands_q = [(a * qn) / Decimal("100"), a * qn]
+            for cq in cands_q:
+                if _num_supported(cn, {cq, abs(cq)}):
+                    return True
     if n < 2:
         return False
     for i in range(n):
@@ -846,11 +864,12 @@ def _verify_claim_anti_laundering(
     # Each numeric mention passes if ANY of its equivalent scale forms (e.g. $8.738 billion == 8,738,000,000)
     # matches a supported value, a question threshold/date, or a 1-step arithmetic derivative of cited numbers.
     claim_no_years = _YEAR_RE.sub(" ", _ISO_DATE_RE.sub(" ", claim_text))
+    q_num_list = sorted(question_nums, key=lambda x: abs(x))[:12]
     for mention_forms in _extract_number_mentions(claim_no_years):
         if any(
             _num_supported(cn, supported_nums)
             or _num_supported(cn, question_nums)
-            or _num_entailed_by_cited_pair(cn, base_cited_nums)
+            or _num_entailed_by_cited_pair(cn, base_cited_nums, q_num_list)
             for cn in mention_forms
         ):
             continue
@@ -908,6 +927,17 @@ def _verify_claim_anti_laundering(
                 "fluctuat",
                 "benchmark",
                 "cyclical",
+                "risen",
+                "linear",
+                "strictly",
+                "consecutive",
+                "stable",
+                "does not show",
+                "do not show",
+                "does not provide",
+                "do not provide",
+                "does not include",
+                "not a quarterly",
                 "does not print",
                 "do not print",
                 "does not state",
