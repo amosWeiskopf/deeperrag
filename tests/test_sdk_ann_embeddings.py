@@ -181,3 +181,19 @@ def test_voyage_and_openai_embedders_mocked(monkeypatch: pytest.MonkeyPatch) -> 
         assert o_emb.total_tokens_used == 30
     finally:
         client.close()
+
+
+def test_repo_svgs_are_strict_xml_and_example_config_loads() -> None:
+    import xml.etree.ElementTree as ET
+    from deeperrag.config import load_config
+
+    repo_root = Path(__file__).resolve().parent.parent
+    svgs = sorted((repo_root / "docs" / "assets").glob("*.svg"))
+    assert len(svgs) >= 3
+    for svg in svgs:
+        ET.fromstring(svg.read_text(encoding="utf-8"))
+
+    cfg = load_config(repo_root / "config.example.toml")
+    assert cfg.storage.vector_backend == "auto"
+    assert "claude-haiku-5-5" in cfg.pricing
+    assert "voyage-finance-2" in cfg.pricing

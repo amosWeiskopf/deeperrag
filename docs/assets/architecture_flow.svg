@@ -2,7 +2,7 @@
 <rect x="0" y="0" width="980" height="410" rx="8" fill="#FFFFFF"/>
 <rect x="0.5" y="0.5" width="979" height="409" rx="8" fill="none" stroke="#E2E8F0" stroke-width="1"/>
 <text x="32" y="38" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="19.5" font-weight="700" fill="#0F172A">How deeperrag routes queries without wasting tokens or fabricating citations</text>
-<text x="32" y="59" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.5" fill="#475569">Single local SQLite + NumPy process; fast hybrid path by default, bounded tree and graph escalation only on detected gaps</text>
+<text x="32" y="59" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12.5" fill="#475569">Single local SQLite process (NumPy, int8, or USearch HNSW); fast hybrid path by default, bounded graph escalation only on detected gaps</text>
 <line x1="32" y1="74" x2="948" y2="74" stroke="#CBD5E1" stroke-width="1"/>
 <text x="32" y="98" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="11.5" font-weight="700" fill="#334155">Fast path (ordinary lookups, single pass)</text>
 <rect x="32" y="110" width="148" height="72" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.25"/>
@@ -38,11 +38,11 @@
 <line x1="476" y1="182" x2="476" y2="248" stroke="#0F766E" stroke-width="1.5"/>
 <text x="486" y="213" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="700" fill="#0F766E">Gap found</text>
 <rect x="32" y="260" width="204" height="74" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.35"/>
-<text x="134.0" y="284" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">Link & Definition Graph</text>
+<text x="134.0" y="284" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">Link &amp; Definition Graph</text>
 <text x="134.0" y="302" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">Forward cross-refs, backward</text>
 <text x="134.0" y="317" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">amendments, defined terms</text>
 <rect x="258" y="260" width="204" height="74" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.35"/>
-<text x="360.0" y="284" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">Statement & Table Lookup</text>
+<text x="360.0" y="284" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F766E" text-anchor="middle">Statement &amp; Table Lookup</text>
 <text x="360.0" y="302" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">Per-doc SQL statement scan</text>
 <text x="360.0" y="317" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">and sibling row-block fetch</text>
 <rect x="484" y="260" width="204" height="74" rx="6" fill="#F0FDFA" stroke="#0F766E" stroke-width="1.35"/>
@@ -51,7 +51,7 @@
 <text x="586.0" y="317" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">optional 1-call planner</text>
 <rect x="724" y="260" width="224" height="74" rx="6" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.25"/>
 <text x="836.0" y="284" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#0F172A" text-anchor="middle">Zero-LLM Context / MCP</text>
-<text x="836.0" y="302" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">rag context & 12 stdio tools</text>
+<text x="836.0" y="302" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">rag context &amp; 12 stdio tools</text>
 <text x="836.0" y="317" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#475569" text-anchor="middle">feed external agents at $0</text>
 <line x1="134" y1="248" x2="586" y2="248" stroke="#0F766E" stroke-width="1.35"/>
 <line x1="134" y1="248" x2="134" y2="255" stroke="#0F766E" stroke-width="1.35"/>
@@ -70,5 +70,5 @@
 <path d="M 738 182 L 738 220 L 836 220 L 836 254" fill="none" stroke="#64748B" stroke-width="1.35" stroke-dasharray="5,4"/>
 <polygon points="836,260 831.5,252 840.5,252" fill="#64748B"/>
 <text x="844" y="216" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" font-weight="600" fill="#475569">rag context / MCP</text>
-<text x="32" y="394" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Storage: single local SQLite file (documents, document_cards, nodes, spans with bbox_json, links, definitions, FTS5, audit_log, float32 vectors).</text>
+<text x="32" y="394" font-family="DejaVu Sans, Helvetica, Arial, sans-serif" font-size="10.5" fill="#64748B">Storage: single local SQLite file (documents, document_cards, nodes, spans with bbox_json, links, definitions, FTS5, audit_log, normalized vectors).</text>
 </svg>

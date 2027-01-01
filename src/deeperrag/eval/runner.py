@@ -776,8 +776,11 @@ def run_evaluation(
         ds_display = str(ds_path.relative_to(Path.cwd().resolve()))
     except ValueError:
         ds_display = ds_path.name
+    example_provider = (
+        "anthropic" if "claude" in config.models.answer_model.lower() else "openai_compatible"
+    )
     live_command = (
-        f"RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL={config.models.answer_model} "
+        f"RAG_LLM_PROVIDER={example_provider} RAG_LLM_MODEL={config.models.answer_model} "
         f"RAG_EVAL_MAX_USD=2.00 rag eval --dataset ./{ds_display} --db {store.db_path} "
         f"--modes {','.join(active_modes)}"
     )

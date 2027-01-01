@@ -5,6 +5,9 @@
 db_path = "./.rag/index.sqlite3"
 # WAL works best on native Linux filesystems; DELETE is safest on WSL NTFS/9p mounts.
 sqlite_journal_mode = "AUTO"
+# Vector index backend: "auto", "numpy" (exact float32), "int8" (4x lower RAM), "usearch" (HNSW via --extra ann)
+vector_backend = "auto"
+ann_threshold = 50000
 
 [chunking]
 target_min_tokens = 350
@@ -24,11 +27,15 @@ ocr_force_full_page = true
 ocr_languages = ["en"]
 
 [embeddings]
+# Supported providers: "fastembed" (local CPU ONNX), "voyage" (voyage-finance-2 / voyage-3.5), "openai_compatible"
 provider = "fastembed"
 model_name = "BAAI/bge-small-en-v1.5"
 cache_dir = "~/.cache/deeperrag/models"
 batch_size = 32
 query_cache_size = 256
+# Optional API overrides for voyage or openai_compatible providers:
+# base_url = "https://api.voyageai.com/v1"
+# api_key_env = "VOYAGE_API_KEY"
 
 [reranker]
 enabled = false
@@ -91,14 +98,14 @@ planner_max_calls = 1
 planner_max_input_tokens = 800
 planner_max_output_tokens = 128
 answer_max_calls = 1
-answer_max_output_tokens = 512
+answer_max_output_tokens = 2560
 total_generation_input_tokens = 8000
 deadline_seconds = 30.0
 # Set to a positive number to enforce a hard per-request dollar ceiling.
 max_cost_usd = 0.0
 
 [models]
-# Supported providers: "offline", "openai_compatible", "anthropic"
+# Supported providers: "offline", "anthropic", "openai_compatible"
 provider = "offline"
 answer_model = "gpt-4o-mini"
 planner_model = "gpt-4o-mini"
@@ -107,6 +114,16 @@ api_key_env = "OPENAI_API_KEY"
 timeout_seconds = 25.0
 temperature = 0.0
 max_retries = 1
+
+[pricing."claude-haiku-5-5"]
+input_per_1m = 1.00
+cached_input_per_1m = 0.10
+output_per_1m = 5.00
+
+[pricing."claude-sonnet-5-6"]
+input_per_1m = 3.00
+cached_input_per_1m = 0.30
+output_per_1m = 15.00
 
 [pricing."gpt-4o-mini"]
 input_per_1m = 0.15
@@ -127,6 +144,16 @@ output_per_1m = 0.40
 input_per_1m = 0.80
 cached_input_per_1m = 0.08
 output_per_1m = 4.00
+
+[pricing."voyage-finance-2"]
+input_per_1m = 0.12
+cached_input_per_1m = 0.12
+output_per_1m = 0.0
+
+[pricing."voyage-3.5"]
+input_per_1m = 0.06
+cached_input_per_1m = 0.06
+output_per_1m = 0.0
 
 [pricing."local-ollama"]
 input_per_1m = 0.0

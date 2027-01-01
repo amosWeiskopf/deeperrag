@@ -3,7 +3,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F766E.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0F766E.svg)](LICENSE)
 [![Core Deps: 6](https://img.shields.io/badge/core%20deps-6-0F766E.svg)](pyproject.toml)
-[![Tests: 39 passed](https://img.shields.io/badge/tests-39%20passed-0F766E.svg)](tests/)
+[![Tests: 40 passed](https://img.shields.io/badge/tests-40%20passed-0F766E.svg)](tests/)
 [![MCP: 12 tools](https://img.shields.io/badge/MCP-12%20read--only%20tools-0F172A.svg)](src/deeperrag/mcp_server.py)
 
 **Adaptive hierarchical RAG and local context compiler in a single SQLite file. Zero Docker, zero vector database, zero hallucinated citations.**
@@ -73,7 +73,7 @@ Benchmarked on 20 real public SEC 10-K, 10-Q, 8-K, and earnings PDFs from `patro
 | Naive chunked hybrid (BM25 + dense RRF) | `bge-small-en-v1.5` | 25/72 (34.7%) | 8/25 (32.0%) | 9/25 (36.0%) | 0.0% (unverified prose) | $0.0067 |
 | Full-document context stuffing (cost reference) | none | n/a | n/a | 4/25 exceed 200K window | 0.0% (unverified prose) | $0.1266 (9.6x) |
 
-Key findings from 5,000-resample paired bootstrap 95% confidence intervals (full artifacts in `eval/results_baselines_haiku55/report.md`, `eval/results_financebench_haiku55/report.md`, `eval/results_financebench_voyage_offline/report.md`, and `eval/results_financebench_voyage_haiku55/report.md`):
+Key findings from 5,000-resample paired bootstrap 95% confidence intervals (full artifacts in [eval/results_baselines_haiku55/report.md](eval/results_baselines_haiku55/report.md), [eval/results_financebench_haiku55/report.md](eval/results_financebench_haiku55/report.md), [eval/results_financebench_voyage_offline/report.md](eval/results_financebench_voyage_offline/report.md), and [eval/results_financebench_voyage_haiku55/report.md](eval/results_financebench_voyage_haiku55/report.md)):
 
 - On identical local `$0` `bge-small-en-v1.5` embeddings, `deeperrag adaptive` beats LangChain default, LlamaIndex default, and naive chunked hybrid by **`+28.0` percentage points in gold-page coverage** on the 25-question suite (`95% CI [+4.0%, +52.0%]`, 9 won / 2 lost / 14 tied) and by `+13.9` to `+19.5` percentage points across all 72 questions.
 - Switching one line to `voyage-finance-2` pushes retrieval coverage from 39/72 (54.2%) to **48/72 (66.7%)** (`+12.5 pp` over `hybrid` with 9 fixed / 0 regressed, `95% CI [+5.6%, +20.8%]`, and `+26.4 pp` to `+32.0 pp` over LangChain and LlamaIndex) and lifts 25-question coverage to **18/25 (72.0%)** with `0.800` evidence recall (`+20.0 pp` over `hybrid`, `95% CI [+4.0%, +36.0%]`).
@@ -102,7 +102,7 @@ RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_PLANNER_MODEL=clau
 
 `storage.vector_backend = "auto"` picks exact float32 NumPy under 50,000 vectors, then switches automatically to SIMD C++ USearch HNSW (`uv sync --extra ann`, persisted alongside the SQLite DB as `<db>.usearch.g<gen>`) or zero-dependency scalar `int8` quantized NumPy (4x lower RAM). All three backends maintain an O(1) document-to-row inverted map so Document-Card-pinned searches stay under `0.3 ms` even inside a 1,000,000-vector index.
 
-Benchmarked on an 8-vCPU AMD EPYC-Genoa server (16 GB RAM, 384-dim clustered embeddings, reproducible via `python scripts/bench_scale.py`, full report in `eval/results_scale/report.md`):
+Benchmarked on an 8-vCPU AMD EPYC-Genoa server (16 GB RAM, 384-dim clustered embeddings, reproducible via `python scripts/bench_scale.py`, full report in [eval/results_scale/report.md](eval/results_scale/report.md)):
 
 | Vectors | Backend | Index RAM (MB) | Build (s) | Recall@10 vs exact | Warm p50 (ms) | Warm p95 (ms) | Scoped 1-doc p95 (ms) |
 |---:|---|---:|---:|---:|---:|---:|---:|
@@ -238,14 +238,14 @@ rag diff policy_v1.md policy_v2.md                      # Clause-level diff with
 rag inspect <node_id>                                   # Inspect tree node, children, and cross-ref links
 rag audit --limit 20                                    # Inspect append-only MCP and context read log
 rag delete <doc_id_or_path>                             # Atomically remove document, spans, cards, and vectors
-pytest -q                                               # Run full 39-test automated suite (with --extra ann)
+pytest -q                                               # Run full 40-test automated suite (with --extra ann)
 ```
 
 ## Full Reproducible Benchmark Suites
 
 ### 1. Real-World SEC Filings: 72-Question Retrieval and Model Comparison
 
-Comparing `BAAI/bge-small-en-v1.5` (`eval/results_financebench_offline/report.md`, 15,415 nodes, 22.58 MB float32 vectors) and `voyage-finance-2` (`eval/results_financebench_voyage_offline/report.md`):
+Comparing `BAAI/bge-small-en-v1.5` ([eval/results_financebench_offline/report.md](eval/results_financebench_offline/report.md), 15,415 nodes, 22.58 MB float32 vectors) and `voyage-finance-2` ([eval/results_financebench_voyage_offline/report.md](eval/results_financebench_voyage_offline/report.md)):
 
 | Embedder and mode | Evidence recall | Complete coverage | `metrics-generated` | `domain-relevant` | `novel-generated` | Warm p50 ms | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -262,13 +262,13 @@ Live answer-model comparison on the 25 stratified FinanceBench questions (`eval/
 
 | Model and embedder | Cassette artifact | `dense` acc | `hybrid` acc | `adaptive` acc | `adaptive` cov | Citation validity | Live USD ratio vs `hybrid` |
 |---|---|---:|---:|---:|---:|---:|---:|
-| **Claude Haiku 5.5 + `bge-small`** | `eval/results_financebench_haiku55/report.md` | 5/25 (20.0%) | 12/25 (48.0%) | **14/25 (56.0%)** | 15/25 (60.0%) | 100.0% | 1.378x (`$0.0132/q`) |
-| **Claude Haiku 5.5 + `voyage-finance-2`** | `eval/results_financebench_voyage_haiku55/report.md` | 5/25 (20.0%) | 11/25 (44.0%) | 13/25 (52.0%) | **18/25 (72.0%)** | 100.0% | 1.363x (`$0.0126/q`) |
-| OpenAI `gpt-4o-mini` + `bge-small` | `eval/results_financebench_live/report.md` | 5/25 (20.0%) | 6/25 (24.0%) | 7/25 (28.0%) | 15/25 (60.0%) | 100.0% | 1.443x (`$0.0007/q`) |
+| **Claude Haiku 5.5 + `bge-small`** | [eval/results_financebench_haiku55/report.md](eval/results_financebench_haiku55/report.md) | 5/25 (20.0%) | 12/25 (48.0%) | **14/25 (56.0%)** | 15/25 (60.0%) | 100.0% | 1.378x (`$0.0132/q`) |
+| **Claude Haiku 5.5 + `voyage-finance-2`** | [eval/results_financebench_voyage_haiku55/report.md](eval/results_financebench_voyage_haiku55/report.md) | 5/25 (20.0%) | 11/25 (44.0%) | 13/25 (52.0%) | **18/25 (72.0%)** | 100.0% | 1.363x (`$0.0126/q`) |
+| OpenAI `gpt-4o-mini` + `bge-small` | [eval/results_financebench_live/report.md](eval/results_financebench_live/report.md) | 5/25 (20.0%) | 6/25 (24.0%) | 7/25 (28.0%) | 15/25 (60.0%) | 100.0% | 1.443x (`$0.0007/q`) |
 
 ### 2. Multi-Hop Cross-Document Chains and Borderless SEC Tables (`eval/wave1_hard.jsonl`, N = 14)
 
-From `eval/results_wave1/report.md` (6 borderless zero-ruling SEC 10-K PDFs + 3 multi-hop incident/change/rollback chains + 18 competing historical ops archives):
+From [eval/results_wave1/report.md](eval/results_wave1/report.md) (6 borderless zero-ruling SEC 10-K PDFs + 3 multi-hop incident/change/rollback chains + 18 competing historical ops archives):
 
 | Mode | Complete coverage | Borderless tables | Multi-doc routing | Clue-chain multi-hop | Mean packed tok | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -282,7 +282,7 @@ Paired bootstrap 95% CIs: `adaptive` beats `hybrid` by **`+41.7` percentage poin
 
 ### 3. Frozen Held-Out Enterprise Suite (`eval/heldout.jsonl`, N = 36, 4 disjoint families)
 
-From `eval/results/report.md` (cross-references, backward amendments, defined terms, calculations, conflicts, unanswerable queries):
+From [eval/results/report.md](eval/results/report.md) (cross-references, backward amendments, defined terms, calculations, conflicts, unanswerable queries):
 
 | Mode | Complete coverage | Hard coverage | Escalation rate | Mean packed tok | Warm p95 ms | Projected cost vs `hybrid` |
 |---|---:|---:|---:|---:|---:|---:|
@@ -294,7 +294,7 @@ From `eval/results/report.md` (cross-references, backward amendments, defined te
 
 ### 4. Glossary Synonyms and Multi-Format Office Suite (`eval/wave2_hard.jsonl`, N = 10)
 
-From `eval/results_wave2/report.md` (`.docx`, `.pptx`, `.html`, `.csv`, and acronym queries against full-phrase text): all modes reach 9/9 (100.0%), while `adaptive` trims packed context to **120.8 tokens** (`0.877x` hybrid cost, warm p95 `56.0 ms`, saving `141.0` tokens vs `dense` and `289.5` vs `hybrid_matched`).
+From [eval/results_wave2/report.md](eval/results_wave2/report.md) (`.docx`, `.pptx`, `.html`, `.csv`, and acronym queries against full-phrase text): all modes reach 9/9 (100.0%), while `adaptive` trims packed context to **120.8 tokens** (`0.877x` hybrid cost, warm p95 `56.0 ms`, saving `141.0` tokens vs `dense` and `289.5` vs `hybrid_matched`).
 
 ## Honest Limitations
 
@@ -302,4 +302,4 @@ From `eval/results_wave2/report.md` (`.docx`, `.pptx`, `.html`, `.csv`, and acro
 - Local MS-MARCO MiniLM cross-encoder reranking (`Xenova/ms-marco-MiniLM-L-6-v2`) degraded SEC table recall (60% down to 52%) and slowed queries 10x on CPU because web-trained rerankers down-rank structured Markdown tables; reranking stays off by default.
 - At 1,000,000 vectors with default `connectivity=16`, `usearch_hnsw_f16` delivers `1.27 ms` p95 unfiltered latency at `0.808` recall@10 (vs `0.996` at 500,000 vectors and `1.000` at 100,000 vectors). Workloads needing `>0.95` unfiltered recall at 1M+ vectors should increase HNSW `connectivity` or use `int8` quantized exact search (`370 MB` RAM, `0.972` recall@10); Document-Card-pinned searches stay exact and sub-millisecond (`0.25` to `0.28 ms`) at all scales.
 
-See `DECISIONS.md` for full architectural tradeoffs and design history.
+See [DECISIONS.md](DECISIONS.md) for full architectural tradeoffs and design history.

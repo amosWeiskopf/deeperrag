@@ -153,7 +153,7 @@ def test_prompt_cache_prefix_byte_identical_across_queries():
 
 def test_openai_and_anthropic_http_adapters_with_mock_transport(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv("TEST_OAI_KEY", "sk-test-dummy")
-    monkeypatch.setenv("TEST_ANT_KEY", "sk-ant-dummy")
+    monkeypatch.setenv("TEST_ANT_KEY", "test-anthropic-key")
 
     def oai_handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
@@ -186,7 +186,7 @@ def test_openai_and_anthropic_http_adapters_with_mock_transport(monkeypatch: pyt
     def ant_handler(request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content.decode("utf-8"))
         assert body["system"][0]["cache_control"] == {"type": "ephemeral"}
-        assert request.headers["x-api-key"] == "sk-ant-dummy"
+        assert request.headers["x-api-key"] == "test-anthropic-key"
         return httpx.Response(
             200,
             json={
