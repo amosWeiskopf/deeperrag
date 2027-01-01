@@ -197,3 +197,47 @@ def test_repo_svgs_are_strict_xml_and_example_config_loads() -> None:
     assert cfg.storage.vector_backend == "auto"
     assert "claude-haiku-5-5" in cfg.pricing
     assert "voyage-finance-2" in cfg.pricing
+
+
+def test_readonly_sdk_and_streaming_int8_index(tmp_path: Path) -> None:
+    import os
+    from deeperrag.sdk import DeeperRAG
+
+    docs_dir = tmp_path / "docs"
+    docs_dir.mkdir()
+    (docs_dir / "policy.md").write_text(
+        "# Retention Policy\n\nEnterprise audit logs are retained for 400 days.\n",
+        encoding="utf-8",
+    )
+    ro_dir = tmp_path / "ro_index"
+    ro_dir.mkdir()
+    db_path = ro_dir / "index.sqlite3"
+
+    with DeeperRAG(
+        db_path,
+        provider="offline",
+        embed_provider="test_deterministic",
+        vector_backend="int8",
+    ) as rag:
+        rep = rag.ingest(docs_dir)
+        assert rep.docs_added == 1
+        # Switch to single-file DELETE journal mode before locking read-only
+        rag.store._conn.execute("PRAGMA journal_mode=DELETE;")
+
+    os.chmod(db_path, 0o444)
+    os.chmod(ro_dir, 0o555)
+    try:
+        with DeeperRAG(
+            db_path,
+            provider="offline",
+            embed_provider="test_deterministic",
+            vector_backend="int8",
+            read_only=True,
+        ) as ro_rag:
+            pack = ro_rag.context("How long are Enterprise audit logs retained?", budget=800)
+            assert pack.span_count >= 1
+            assert "400 days" in pack.items[0].original_text
+            assert ro_rag.status()["vector_backend"] == "int8"
+    finally:
+        os.chmod(ro_dir, 0o755)
+        os.chmod(db_path, 0o644)

@@ -7,9 +7,7 @@ from typing import Any, Literal, Sequence
 
 from deeperrag.cards import RoutedDocument
 from deeperrag.config import AppConfig, QueryMode, load_config
-from deeperrag.diffing import diff_documents
 from deeperrag.engine import AdaptiveRAGEngine
-from deeperrag.ingest import ingest_paths
 from deeperrag.models import (
     ContextPack,
     IngestReport,
@@ -43,6 +41,7 @@ class DeeperRAG:
         embed_provider: Literal["fastembed", "openai_compatible", "voyage", "test_deterministic"] | None = None,
         embed_model: str | None = None,
         vector_backend: Literal["auto", "numpy", "int8", "usearch"] | None = None,
+        read_only: bool = False,
         rerank: bool | None = None,
         ocr: bool | None = None,
         embedder: Embedder | None = None,
@@ -78,7 +77,7 @@ class DeeperRAG:
 
         self.config = cfg
         self.token_counter = BpeTokenCounter()
-        self.store = IndexStore(cfg.storage.db_path, cfg)
+        self.store = IndexStore(cfg.storage.db_path, cfg, read_only=read_only)
         self.embedder: Embedder = embedder if embedder is not None else build_embedder(cfg)
         self.chat_model: ChatModel = (
             chat_model if chat_model is not None else build_chat_model(cfg, self.token_counter)
@@ -131,6 +130,8 @@ class DeeperRAG:
         rebuild: bool = False,
         ocr: bool | None = None,
     ) -> IngestReport:
+        from deeperrag.ingest import ingest_paths
+
         cfg = self.config
         if ocr is not None and ocr != cfg.chunking.ocr_enabled:
             cfg = cfg.model_copy(deep=True)
@@ -240,6 +241,8 @@ class DeeperRAG:
         old_doc: str | Path,
         new_doc: str | Path,
     ) -> dict[str, Any]:
+        from deeperrag.diffing import diff_documents
+
         return diff_documents(
             self.store,
             self._resolve_doc_id(old_doc),

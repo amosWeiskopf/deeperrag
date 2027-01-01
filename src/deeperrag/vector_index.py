@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Protocol, Sequence
+from typing import Any, Iterable, Protocol, Sequence
 
 import numpy as np
 
@@ -290,6 +290,51 @@ class Int8QuantizedVectorIndex:
             scales = np.where(max_abs > 1e-12, max_abs / 127.0, 1.0).astype(np.float32)
             self._scales[start:end] = scales
             self._qmatrix[start:end] = np.clip(np.rint(blk / scales[:, None]), -127, 127).astype(np.int8)
+
+    def load_stream(
+        self,
+        generation: int,
+        dim: int,
+        total_count: int,
+        batch_iter: Iterable[Sequence[tuple[str, str, str, bytes]]],
+    ) -> None:
+        """Stream-quantize vectors in bounded batches to avoid peak float32 RAM spikes."""
+        self._generation = generation
+        self._dim = dim
+        self._node_ids = []
+        self._doc_ids = []
+        self._node_types = []
+        if total_count <= 0 or dim <= 0:
+            self._qmatrix = np.zeros((0, max(0, dim)), dtype=np.int8)
+            self._scales = np.zeros((0,), dtype=np.float32)
+            self._doc_to_rows = {}
+            return
+        self._qmatrix = np.empty((total_count, dim), dtype=np.int8)
+        self._scales = np.empty((total_count,), dtype=np.float32)
+        pos = 0
+        for batch in batch_iter:
+            if not batch:
+                continue
+            b_len = len(batch)
+            end = min(total_count, pos + b_len)
+            actual = end - pos
+            if actual <= 0:
+                break
+            sub = batch[:actual]
+            for r in sub:
+                self._node_ids.append(r[0])
+                self._doc_ids.append(r[1])
+                self._node_types.append(r[2])
+            blk = np.vstack([np.frombuffer(r[3], dtype=np.float32) for r in sub])
+            max_abs = np.max(np.abs(blk), axis=1)
+            scales = np.where(max_abs > 1e-12, max_abs / 127.0, 1.0).astype(np.float32)
+            self._scales[pos:end] = scales
+            self._qmatrix[pos:end] = np.clip(np.rint(blk / scales[:, None]), -127, 127).astype(np.int8)
+            pos = end
+        if pos < total_count:
+            self._qmatrix = np.ascontiguousarray(self._qmatrix[:pos])
+            self._scales = np.ascontiguousarray(self._scales[:pos])
+        self._doc_to_rows = _build_doc_row_map(self._doc_ids)
 
     def search(
         self,

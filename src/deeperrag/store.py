@@ -90,20 +90,34 @@ def sanitize_fts_query(raw_query: str) -> str:
 class IndexStore:
     """Single-file SQLite store with transactional vectors, links, definitions, and weighted FTS5."""
 
-    def __init__(self, db_path: str | Path, config: AppConfig) -> None:
+    def __init__(self, db_path: str | Path, config: AppConfig, *, read_only: bool = False) -> None:
         self.db_path = Path(db_path).expanduser()
-        self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self.config = config
-        self._journal_mode = resolve_sqlite_journal_mode(
-            self.db_path, config.storage.sqlite_journal_mode
-        )
-        self._conn = sqlite3.connect(str(self.db_path))
-        self._conn.row_factory = sqlite3.Row
-        self._conn.execute(f"PRAGMA journal_mode={self._journal_mode};")
-        self._conn.execute("PRAGMA synchronous=NORMAL;")
-        self._conn.execute("PRAGMA foreign_keys=ON;")
+        self.read_only = bool(read_only)
         self._vector_index: VectorIndex = NumpyVectorIndex()
-        self._init_schema()
+        if self.read_only:
+            resolved = self.db_path.resolve()
+            self._journal_mode = "RO"
+            self._conn = sqlite3.connect(
+                f"file:{resolved}?mode=ro&immutable=1",
+                uri=True,
+                check_same_thread=False,
+            )
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute("PRAGMA query_only=ON;")
+            self._conn.execute("PRAGMA cache_size=-6000;")
+            self._conn.execute("PRAGMA temp_store=MEMORY;")
+        else:
+            self.db_path.parent.mkdir(parents=True, exist_ok=True)
+            self._journal_mode = resolve_sqlite_journal_mode(
+                self.db_path, config.storage.sqlite_journal_mode
+            )
+            self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+            self._conn.row_factory = sqlite3.Row
+            self._conn.execute(f"PRAGMA journal_mode={self._journal_mode};")
+            self._conn.execute("PRAGMA synchronous=NORMAL;")
+            self._conn.execute("PRAGMA foreign_keys=ON;")
+            self._init_schema()
 
     def close(self) -> None:
         self._conn.close()
@@ -636,20 +650,40 @@ class IndexStore:
         if self._vector_index.generation == gen:
             return self._vector_index
         dim = int(meta.get("embedding_dim", "0"))
-        rows = self._conn.execute(
-            "SELECT node_id, doc_id, node_type, vec FROM vectors ORDER BY node_id ASC"
-        ).fetchall()
-        raw_rows = [
-            (str(r["node_id"]), str(r["doc_id"]), str(r["node_type"]), bytes(r["vec"]))
-            for r in rows
-        ]
+        cnt_row = self._conn.execute("SELECT COUNT(*) FROM vectors").fetchone()
+        total_count = int(cnt_row[0]) if cnt_row else 0
         self._vector_index = build_vector_index(
             backend=self.config.storage.vector_backend,
-            node_count=len(raw_rows),
+            node_count=total_count,
             ann_threshold=self.config.storage.ann_threshold,
             sidecar_base_path=self.db_path,
         )
-        self._vector_index.load(gen, dim, raw_rows)
+        if isinstance(self._vector_index, Int8QuantizedVectorIndex):
+            cur = self._conn.execute(
+                "SELECT node_id, doc_id, node_type, vec FROM vectors ORDER BY node_id ASC"
+            )
+
+            def _batches() -> Any:
+                while True:
+                    chunk = cur.fetchmany(2048)
+                    if not chunk:
+                        break
+                    yield [
+                        (str(r["node_id"]), str(r["doc_id"]), str(r["node_type"]), bytes(r["vec"]))
+                        for r in chunk
+                    ]
+
+            self._vector_index.load_stream(gen, dim, total_count, _batches())
+        else:
+            rows = self._conn.execute(
+                "SELECT node_id, doc_id, node_type, vec FROM vectors ORDER BY node_id ASC"
+            ).fetchall()
+            raw_rows = [
+                (str(r["node_id"]), str(r["doc_id"]), str(r["node_type"]), bytes(r["vec"]))
+                for r in rows
+            ]
+            del rows
+            self._vector_index.load(gen, dim, raw_rows)
         return self._vector_index
 
     def resolve_allowed_doc_ids(self, scope: ScopeFilter | None) -> set[str] | None:
@@ -1359,6 +1393,8 @@ class IndexStore:
         returned_ids: Sequence[str],
         latency_ms: float,
     ) -> None:
+        if self.read_only:
+            return
         ts = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
         with self._conn:
             self._conn.execute(
