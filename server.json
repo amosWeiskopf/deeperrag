@@ -1,0 +1,21 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "name": "io.github.amosWeiskopf/deeperrag",
+  "description": "Single-SQLite adaptive hierarchical RAG engine and 12-tool read-only MCP server with verbatim PDF bbox citations and audit logging",
+  "repository": {
+    "url": "https://github.com/amosWeiskopf/deeperrag",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "deeperrag",
+      "version": "0.1.0",
+      "runtimeHint": "uvx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

@@ -1,5 +1,7 @@
 # deeperrag
 
+<!-- mcp-name: io.github.amosWeiskopf/deeperrag -->
+
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-0F766E.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0F766E.svg)](LICENSE)
 [![Core Deps: 6](https://img.shields.io/badge/core%20deps-6-0F766E.svg)](pyproject.toml)
@@ -13,7 +15,7 @@
 - **1,000,000 vectors in 1.27 ms p95** (`30.6x` faster than NumPy) inside one SQLite file using optional USearch HNSW, or **370 MB RAM** with zero-dependency `int8` quantization (`0.28 ms` Document-Card-pinned lookup at 1M).
 - **9.6x cheaper than full-document context stuffing** (`$0.0126` to `$0.0132` per query vs `$0.1266`), with committed SHA-256 replay cassettes so anyone can reproduce every benchmark number in 2 minutes at `$0`.
 
-![deeperrag vs LangChain and LlamaIndex on real FinanceBench SEC 10-K filings](docs/assets/benchmark_sec.svg)
+![deeperrag vs LangChain and LlamaIndex on real FinanceBench SEC 10-K filings](https://raw.githubusercontent.com/amosWeiskopf/deeperrag/main/docs/assets/benchmark_sec.svg)
 
 ## Three-Line Python SDK
 
@@ -98,7 +100,7 @@ RAG_LLM_PROVIDER=anthropic RAG_LLM_MODEL=claude-haiku-5-5 RAG_PLANNER_MODEL=clau
 
 ## Scale: 10,000 to 1,000,000 Vectors (Single SQLite File)
 
-![deeperrag 1M-vector latency and RAM benchmark across numpy, int8, and USearch HNSW](docs/assets/scale_1m.svg)
+![deeperrag 1M-vector latency and RAM benchmark across numpy, int8, and USearch HNSW](https://raw.githubusercontent.com/amosWeiskopf/deeperrag/main/docs/assets/scale_1m.svg)
 
 `storage.vector_backend = "auto"` picks exact float32 NumPy under 50,000 vectors, then switches automatically to SIMD C++ USearch HNSW (`uv sync --extra ann`, persisted alongside the SQLite DB as `<db>.usearch.g<gen>`) or zero-dependency scalar `int8` quantized NumPy (4x lower RAM). All three backends maintain an O(1) document-to-row inverted map so Document-Card-pinned searches stay under `0.3 ms` even inside a 1,000,000-vector index.
 
@@ -133,7 +135,7 @@ Benchmarked on an 8-vCPU AMD EPYC-Genoa server (16 GB RAM, 384-dim clustered emb
 
 ## How It Works
 
-![deeperrag adaptive hierarchical retrieval and grounding architecture](docs/assets/architecture_flow.svg)
+![deeperrag adaptive hierarchical retrieval and grounding architecture](https://raw.githubusercontent.com/amosWeiskopf/deeperrag/main/docs/assets/architecture_flow.svg)
 
 `src/deeperrag/` keeps responsibilities separated across small, framework-free modules:
 
