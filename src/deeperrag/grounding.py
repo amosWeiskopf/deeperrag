@@ -47,7 +47,7 @@ _ISO_DATE_RE = re.compile(r"\b(?:19|20)\d{2}-\d{2}-\d{2}\b")
 _NUM_WITH_SCALE_RE = re.compile(
     r"(?<!\w)(?<![A-Za-z0-9-])(?P<prefix>\$|€|£)?\s*(?P<lparen>\()?(?P<sign>-)?(?P<prefix2>\$|€|£)?\s*"
     r"(?P<num>\d+(?:,\d{3})*(?:\.\d+)?)(?P<rparen>\))?\s*"
-    r"(?P<scale>billion|million|thousand|bn|mn|m|k|%|bps)?(?:\b|(?=%))",
+    r"(?P<scale>billion|million|thousand|bn|mn|m|k|%|bps)?(?:\b|(?=%)|(?<=\)))",
     re.IGNORECASE,
 )
 _POLARITY_WORDS = (
