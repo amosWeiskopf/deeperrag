@@ -2,7 +2,7 @@
 
 All baselines share:
   - Identical 20 public FinanceBench SEC PDFs (.rag/financebench/pdfs/, 2,954 pages)
-  - Identical PDF page text extraction (pymupdf) with [Document, Page] headers on every chunk
+  - Identical PDF page text extraction (pypdfium2) with [Document, Page] headers on every chunk
   - Identical CPU ONNX embeddings (BAAI/bge-small-en-v1.5, L2-normalized cosine similarity)
   - Identical top_k = 8 retrieval budget
   - Identical live LLM (claude-haiku-5-5, output_config.effort="low", max_tokens=2560, ephemeral prefix cache)
@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 import numpy as np
-import pymupdf  # type: ignore[import-untyped]
+from deeperrag.ingest.pdf_backend import PdfBackendDoc
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 from llama_index.core.node_parser import SentenceSplitter
 
@@ -91,14 +91,18 @@ class SimpleChunk:
 
 
 def _extract_pdf_pages(pdf_dir: Path) -> list[tuple[str, int, str]]:
-    """Extracts 1-indexed physical page text from all 20 FinanceBench SEC PDFs via PyMuPDF."""
+    """Extracts 1-indexed physical page text from all 20 FinanceBench SEC PDFs via pypdfium2."""
     pages: list[tuple[str, int, str]] = []
     for pdf_path in sorted(pdf_dir.glob("*.pdf")):
         doc_name = pdf_path.stem
-        doc = pymupdf.open(str(pdf_path))
+        doc = PdfBackendDoc(pdf_path)
         try:
             for idx in range(len(doc)):
-                txt = (doc[idx].get_text("text") or "").strip()
+                pg = doc.get_page(idx)
+                try:
+                    txt = pg.get_plain_text().strip()
+                finally:
+                    pg.close()
                 if txt:
                     pages.append((doc_name, idx + 1, txt))
         finally:

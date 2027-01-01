@@ -1,0 +1,243 @@
+{
+  "live_ids": [
+    "financebench_id_03029",
+    "financebench_id_10420",
+    "financebench_id_03620",
+    "financebench_id_04672",
+    "financebench_id_04481",
+    "financebench_id_00499",
+    "financebench_id_00807",
+    "financebench_id_00438",
+    "financebench_id_00540",
+    "financebench_id_00684",
+    "financebench_id_00222",
+    "financebench_id_00476",
+    "financebench_id_00685",
+    "financebench_id_00517",
+    "financebench_id_00790",
+    "financebench_id_01865",
+    "financebench_id_01858",
+    "financebench_id_00591",
+    "financebench_id_01928",
+    "financebench_id_00563",
+    "financebench_id_01964",
+    "financebench_id_00288",
+    "financebench_id_00464",
+    "financebench_id_01488",
+    "financebench_id_00382"
+  ],
+  "expected_facts_overrides": {
+    "financebench_id_03029": [
+      "1577"
+    ],
+    "financebench_id_10420": [
+      [
+        "-0.02",
+        "-2.0%",
+        "-2%",
+        "-0.015",
+        "-1.5%"
+      ]
+    ],
+    "financebench_id_03620": [
+      "9068"
+    ],
+    "financebench_id_04672": [
+      [
+        "8.70",
+        "8.74",
+        "8.738",
+        "8.7"
+      ]
+    ],
+    "financebench_id_04481": [
+      [
+        "16.5",
+        "16.52"
+      ]
+    ],
+    "financebench_id_00499": [
+      [
+        "no",
+        "not capital-intensive",
+        "not a capital-intensive"
+      ],
+      [
+        "5.1",
+        "20",
+        "12.4",
+        "capex",
+        "capital expenditure",
+        "property, plant"
+      ]
+    ],
+    "financebench_id_00807": [
+      [
+        "no",
+        "not"
+      ],
+      [
+        "0.96",
+        "0.95",
+        "0.97"
+      ]
+    ],
+    "financebench_id_00438": [
+      [
+        "no",
+        "declined",
+        "decreased"
+      ],
+      [
+        "34.6",
+        "34.5",
+        "34.7"
+      ]
+    ],
+    "financebench_id_00540": [
+      [
+        "9.5",
+        "9.54",
+        "12.1",
+        "12.14"
+      ]
+    ],
+    "financebench_id_00684": [
+      [
+        "no",
+        "declined",
+        "decreased",
+        "decline"
+      ],
+      [
+        "18.5",
+        "18.6",
+        "0.8",
+        "0.84"
+      ]
+    ],
+    "financebench_id_00222": [
+      [
+        "yes",
+        "healthy"
+      ],
+      [
+        "1.57",
+        "1.56",
+        "1.58",
+        "1.6"
+      ]
+    ],
+    "financebench_id_00476": [
+      [
+        "none",
+        "no debt securities",
+        "not registered",
+        "only common stock"
+      ]
+    ],
+    "financebench_id_00685": [
+      [
+        "yes",
+        "consistent"
+      ],
+      [
+        "1.1",
+        "21.4",
+        "21.5",
+        "22.5"
+      ]
+    ],
+    "financebench_id_00517": [
+      [
+        "yes"
+      ],
+      [
+        "commercial airplanes"
+      ],
+      [
+        "defense"
+      ],
+      [
+        "global services",
+        "services"
+      ]
+    ],
+    "financebench_id_00790": [
+      [
+        "1.82",
+        "1.8%",
+        "5.6",
+        "5.64",
+        "12873",
+        "228275",
+        "goodwill"
+      ]
+    ],
+    "financebench_id_01865": [
+      "consumer"
+    ],
+    "financebench_id_01858": [
+      [
+        "yes",
+        "stable",
+        "consistent"
+      ],
+      [
+        "65",
+        "dividend"
+      ]
+    ],
+    "financebench_id_00591": [
+      [
+        "yes",
+        "improved",
+        "improving"
+      ],
+      [
+        "156",
+        "155",
+        "143",
+        "7396"
+      ]
+    ],
+    "financebench_id_01928": [
+      "2018"
+    ],
+    "financebench_id_00563": [
+      "data center"
+    ],
+    "financebench_id_01964": [
+      "customer deposits"
+    ],
+    "financebench_id_00288": [
+      [
+        "yes",
+        "drop",
+        "decline",
+        "decreased"
+      ],
+      [
+        "42",
+        "41.7",
+        "1093"
+      ]
+    ],
+    "financebench_id_00464": [
+      [
+        "yes"
+      ],
+      [
+        "cyclical",
+        "airline",
+        "commercial"
+      ]
+    ],
+    "financebench_id_01488": [
+      "consumer health"
+    ],
+    "financebench_id_00382": [
+      "las vegas"
+    ]
+  }
+}

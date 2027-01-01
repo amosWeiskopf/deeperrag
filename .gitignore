@@ -11,5 +11,7 @@ build/
 *.sqlite3-shm
 eval/results_dev/
 eval/results_live/
+eval/financebench_20_all.jsonl
+eval/financebench_20_live30.jsonl
 .env
 *.env

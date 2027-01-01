@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Sequence
 
-import pymupdf as fitz  # type: ignore[import-untyped]
+from deeperrag.ingest.pdf_backend import PdfBackendDoc
 
 OcrBackend = Literal["docling", "tesseract", "auto"]
 DoclingOcrEngine = Literal["auto", "rapidocr", "easyocr", "tesseract"]
@@ -31,14 +31,9 @@ class OcrBatchResult:
     warnings: list[str]
 
 
-def _extract_single_page_pdf(doc: fitz.Document, phys_page: int, out_path: Path) -> None:
+def _extract_single_page_pdf(doc: PdfBackendDoc, phys_page: int, out_path: Path) -> None:
     """Extracts a single 1-indexed physical page into a standalone temporary PDF for targeted OCR."""
-    sub = fitz.open()
-    try:
-        sub.insert_pdf(doc, from_page=phys_page - 1, to_page=phys_page - 1)
-        sub.save(str(out_path))
-    finally:
-        sub.close()
+    doc.extract_single_page(phys_page, out_path)
 
 
 def _build_docling_v2_converter(
@@ -99,7 +94,7 @@ def _build_docling_v2_converter(
 
 
 def _run_docling_v2_python(
-    doc: fitz.Document,
+    doc: PdfBackendDoc,
     page_numbers: Sequence[int],
     engine: DoclingOcrEngine = "auto",
     force_full_page: bool = True,
@@ -137,7 +132,7 @@ def _run_docling_v2_python(
 
 
 def _run_docling_v2_cli(
-    doc: fitz.Document,
+    doc: PdfBackendDoc,
     page_numbers: Sequence[int],
     force_full_page: bool = True,
     timeout_seconds: int = 120,
@@ -183,7 +178,7 @@ def _run_docling_v2_cli(
 
 
 def _run_tesseract_pages(
-    doc: fitz.Document,
+    doc: PdfBackendDoc,
     page_numbers: Sequence[int],
 ) -> dict[int, OcrPageResult] | None:
     """Optional local tesseract CLI fallback on flagged scanned pages."""
@@ -192,9 +187,7 @@ def _run_tesseract_pages(
     results: dict[int, OcrPageResult] = {}
     for pno in page_numbers:
         try:
-            page = doc[pno - 1]
-            pix = page.get_pixmap(dpi=200)
-            png_bytes = pix.tobytes("png")
+            png_bytes = doc.render_page_png(pno, dpi=200)
             proc = subprocess.run(
                 ["tesseract", "stdin", "stdout", "--psm", "6"],
                 input=png_bytes,
@@ -266,7 +259,7 @@ def parse_ocr_markdown_blocks(markdown_text: str) -> list[tuple[str, str, list[s
 
 
 def ocr_scanned_pdf_pages(
-    doc: fitz.Document,
+    doc: PdfBackendDoc,
     page_numbers: Sequence[int],
     backend: OcrBackend = "docling",
     docling_engine: DoclingOcrEngine = "auto",

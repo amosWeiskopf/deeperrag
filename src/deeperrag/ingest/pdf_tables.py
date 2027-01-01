@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass
+from typing import Sequence
 
-import pymupdf as fitz  # type: ignore[import-untyped]
+from deeperrag.ingest.pdf_backend import BBox, RawWord
 
 _NUM_RE = re.compile(r"^[(\-]?[$€£]?\(?-?\d[\d,]*(\.\d+)?%?\)?[)%]?$")
 _DASH_TOKENS = {"-", "\u2013", "\u2014", "\u2212", "$-", "$\u2013", "$\u2014"}
@@ -59,28 +60,36 @@ def is_numeric_cell(text: str) -> bool:
     return cleaned in _DASH_TOKENS or bool(_NUM_RE.match(cleaned))
 
 
-def _group_words_into_lines(page: fitz.Page, skip_rects: list[fitz.Rect]) -> list[PdfLine]:
-    raw_words = page.get_text("words") or []
+def _group_words_into_lines(raw_words: Sequence[RawWord], skip_rects: Sequence[BBox]) -> list[PdfLine]:
     words: list[PdfWord] = []
     for item in raw_words:
-        x0, y0, x1, y1, txt = float(item[0]), float(item[1]), float(item[2]), float(item[3]), str(item[4]).strip()
+        txt = item.text.strip()
         if not txt:
             continue
-        r = fitz.Rect(x0, y0, x1, y1)
-        if any(not (r & sr).is_empty for sr in skip_rects):
+        r = BBox(item.x0, item.y0, item.x1, item.y1)
+        if any(r.intersects(sr) for sr in skip_rects):
             continue
-        words.append(PdfWord(text=txt, x0=x0, y0=y0, x1=x1, y1=y1, size=max(6.0, y1 - y0)))
+        words.append(
+            PdfWord(
+                text=txt,
+                x0=item.x0,
+                y0=item.y0,
+                x1=item.x1,
+                y1=item.y1,
+                size=max(6.0, item.font_size if item.font_size > 0.5 else (item.y1 - item.y0)),
+            )
+        )
 
     if not words:
         return []
 
-    words.sort(key=lambda w: (round(w.y0 / 3.0), w.x0))
+    words.sort(key=lambda w: (w.y1, w.x0))
     lines: list[PdfLine] = []
     curr: list[PdfWord] = [words[0]]
-    curr_y = words[0].y0
+    curr_y = words[0].y1
 
     for w in words[1:]:
-        if abs(w.y0 - curr_y) <= max(3.5, 0.45 * w.size):
+        if abs(w.y1 - curr_y) <= max(4.0, 0.50 * w.size):
             curr.append(w)
         else:
             curr.sort(key=lambda item: item.x0)
@@ -94,7 +103,7 @@ def _group_words_into_lines(page: fitz.Page, skip_rects: list[fitz.Rect]) -> lis
                 )
             )
             curr = [w]
-            curr_y = w.y0
+            curr_y = w.y1
     if curr:
         curr.sort(key=lambda item: item.x0)
         lines.append(
@@ -216,12 +225,12 @@ def _place_cells(values: list[PdfCell], cols: list[tuple[float, float]]) -> list
 
 
 def detect_borderless_tables(
-    page: fitz.Page,
+    raw_words: Sequence[RawWord],
     phys_page: int,
-    skip_rects: list[fitz.Rect],
+    skip_rects: Sequence[BBox],
 ) -> list[BorderlessTable]:
     """Detects whitespace-aligned borderless tables on a PDF page."""
-    lines = _group_words_into_lines(page, skip_rects)
+    lines = _group_words_into_lines(raw_words, skip_rects)
     if len(lines) < 3:
         return []
 

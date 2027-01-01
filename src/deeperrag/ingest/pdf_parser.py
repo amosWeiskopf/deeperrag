@@ -1,4 +1,4 @@
-"""Layout-aware, table-aware PDF parser using PyMuPDF with scan detection and cross-page stitching."""
+"""Layout-aware, table-aware PDF parser built on pypdfium2 (Apache-2.0 / BSD-3-Clause) with scan detection and cross-page stitching."""
 
 from __future__ import annotations
 
@@ -9,14 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Sequence
 
-import pymupdf as fitz  # type: ignore[import-untyped]
-
 from deeperrag.ingest.ocr import (
     DoclingOcrEngine,
     OcrBackend,
     ocr_scanned_pdf_pages,
     parse_ocr_markdown_blocks,
 )
+from deeperrag.ingest.pdf_backend import BBox, PdfBackendDoc, RawWord
 from deeperrag.ingest.pdf_tables import detect_borderless_tables
 from deeperrag.models import ExtractionFlag
 
@@ -98,13 +97,67 @@ def _table_rows_to_markdown(headers: list[str], rows: list[list[str]]) -> str:
     return "\n".join(lines)
 
 
-def _rect_overlaps_any(bbox: tuple[float, float, float, float], rects: list[fitz.Rect]) -> bool:
-    r = fitz.Rect(bbox)
-    for tr in rects:
-        inter = r & tr
-        if not inter.is_empty and (inter.get_area() / max(1.0, r.get_area())) > 0.35:
-            return True
-    return False
+def _rect_overlaps_any(bbox: tuple[float, float, float, float], rects: Sequence[BBox]) -> bool:
+    r = BBox(*bbox)
+    return any(r.overlap_ratio(tr) > 0.35 for tr in rects)
+
+
+def _words_to_styled_lines(
+    words: Sequence[RawWord],
+    table_rects: Sequence[BBox],
+    page_height: float,
+) -> list[dict[str, Any]]:
+    """Groups non-table words into vertical reading-order lines with font size and bold attributes."""
+    kept: list[RawWord] = []
+    for w in words:
+        if not w.text.strip():
+            continue
+        if _rect_overlaps_any((w.x0, w.y0, w.x1, w.y1), table_rects):
+            continue
+        kept.append(w)
+    if not kept:
+        return []
+
+    kept.sort(key=lambda w: (w.y1, w.x0))
+    grouped: list[list[RawWord]] = []
+    curr: list[RawWord] = [kept[0]]
+    curr_y = kept[0].y1
+    for w in kept[1:]:
+        if abs(w.y1 - curr_y) <= max(4.0, 0.50 * w.font_size):
+            curr.append(w)
+        else:
+            curr.sort(key=lambda item: item.x0)
+            grouped.append(curr)
+            curr = [w]
+            curr_y = w.y1
+    if curr:
+        curr.sort(key=lambda item: item.x0)
+        grouped.append(curr)
+
+    out: list[dict[str, Any]] = []
+    for grp in grouped:
+        text = " ".join(w.text for w in grp).strip()
+        if not text:
+            continue
+        x0 = min(w.x0 for w in grp)
+        y0 = min(w.y0 for w in grp)
+        x1 = max(w.x1 for w in grp)
+        y1 = max(w.y1 for w in grp)
+        max_size = max(w.font_size for w in grp)
+        bold = any(w.bold for w in grp)
+        out.append(
+            {
+                "text": text,
+                "bbox": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
+                "y0": y0,
+                "y1": y1,
+                "font_size": max_size,
+                "bold": bold,
+                "page_height": page_height,
+            }
+        )
+    out.sort(key=lambda ln: ln["y0"])
+    return out
 
 
 def parse_pdf(
@@ -116,10 +169,10 @@ def parse_pdf(
     ocr_force_full_page: bool = True,
     ocr_languages: Sequence[str] = ("en",),
 ) -> ParsedDocument:
-    doc = fitz.open(str(path))
+    doc = PdfBackendDoc(path)
     try:
-        page_count = len(doc)
-        toc = doc.get_toc(simple=True) or []
+        page_count = doc.page_count
+        toc = doc.get_toc()
         toc_by_page: dict[int, list[tuple[int, str]]] = {}
         for level, title, page_num in toc:
             if 1 <= page_num <= page_count and title.strip():
@@ -134,167 +187,95 @@ def parse_pdf(
 
         for p_idx in range(page_count):
             phys_page = p_idx + 1
-            page = doc[p_idx]
-            page_area = max(1.0, float(page.rect.width * page.rect.height))
-            plain_text = page.get_text("text") or ""
-            stripped_chars = len(plain_text.strip())
-
-            # Detect raster image coverage
-            img_area = 0.0
-            images = page.get_images(full=True)
-            for img in images:
-                xref = img[0]
-                for rect in page.get_image_rects(xref):
-                    img_area += max(0.0, float(rect.width * rect.height))
-            img_ratio = min(1.0, img_area / page_area)
-
-            garble_hits = len(_CID_GARBLE_RE.findall(plain_text))
-            garble_ratio = garble_hits / max(1, stripped_chars)
-
-            flags: list[ExtractionFlag] = []
-            if stripped_chars < 25 and (len(images) > 0 or img_ratio >= 0.25):
-                flags.append("image_only")
-                flagged_pages.setdefault("image_only", []).append(phys_page)
-            elif 25 <= stripped_chars < 120 and img_ratio >= 0.40:
-                flags.append("low_text_with_image")
-                flagged_pages.setdefault("low_text_with_image", []).append(phys_page)
-            if garble_ratio > 0.10:
-                flags.append("garbled_encoding")
-                flagged_pages.setdefault("garbled_encoding", []).append(phys_page)
-
-            # Extract boxed ruled tables with PyMuPDF ONLY when the page has vertical column lines or cell boxes
-            # (horizontal-only SEC underline rules are handled 50x faster and cleaner by detect_borderless_tables).
-            table_rects: list[fitz.Rect] = []
-            page_tables: list[dict[str, Any]] = []
+            page = doc.get_page(p_idx)
             try:
-                drawings = page.get_drawings()
-                max_cell_w = float(page.rect.width) * 0.52
-                verts = 0
-                horiz = 0
-                unfilled_boxes = 0
-                for d in drawings:
-                    r = d.get("rect")
-                    if r is None:
-                        continue
-                    w, h = float(r.width), float(r.height)
-                    # Require true vertical+horizontal grid lines or unfilled cell boxes (exclude shaded SEC stripes/fills)
-                    if h >= 18.0 and w <= 2.0:
-                        verts += 1
-                    elif w >= 60.0 and h <= 2.0:
-                        horiz += 1
-                    elif (
-                        d.get("fill") is None
-                        and d.get("color") is not None
-                        and 25.0 <= w <= max_cell_w
-                        and 14.0 <= h <= 45.0
-                    ):
-                        unfilled_boxes += 1
-                has_ruled_grid = (verts >= 4 and horiz >= 4) or unfilled_boxes >= 6
-                finder = page.find_tables() if has_ruled_grid else None
-                for tbl in (finder.tables if finder is not None else []):
-                    data = tbl.extract() or []
-                    cleaned_rows = [
-                        [("" if cell is None else " ".join(str(cell).split())) for cell in row]
-                        for row in data
-                    ]
-                    cleaned_rows = [r for r in cleaned_rows if any(c for c in r)]
-                    if len(cleaned_rows) < 2:
-                        continue
-                    col_lens = {len(r) for r in cleaned_rows}
-                    total_cells = sum(len(r) for r in cleaned_rows)
-                    empty_cells = sum(1 for r in cleaned_rows for c in r if not c)
-                    unreliable = (len(col_lens) > 1) or (
-                        total_cells > 0 and (empty_cells / total_cells) > 0.45
-                    )
-                    if unreliable and "unreliable_table" not in flags:
-                        flags.append("unreliable_table")
-                        flagged_pages.setdefault("unreliable_table", []).append(phys_page)
-                    rect = fitz.Rect(tbl.bbox)
-                    table_rects.append(rect)
-                    page_tables.append(
-                        {
-                            "bbox": [round(float(v), 2) for v in tbl.bbox],
-                            "y0": float(rect.y0),
-                            "y1": float(rect.y1),
-                            "headers": cleaned_rows[0],
-                            "rows": cleaned_rows[1:],
-                            "unreliable": unreliable,
-                        }
-                    )
-            except Exception:
-                pass
+                page_area = max(1.0, page.width * page.height)
+                plain_text = page.get_plain_text()
+                stripped_chars = len(plain_text.strip())
 
-            if "image_only" not in flags:
-                try:
-                    for btbl in detect_borderless_tables(page, phys_page, table_rects):
-                        rect = fitz.Rect(btbl.bbox)
-                        table_rects.append(rect)
-                        if btbl.unreliable and "unreliable_table" not in flags:
-                            flags.append("unreliable_table")
-                            flagged_pages.setdefault("unreliable_table", []).append(phys_page)
-                        page_tables.append(
-                            {
-                                "bbox": [round(float(v), 2) for v in btbl.bbox],
-                                "y0": float(rect.y0),
-                                "y1": float(rect.y1),
-                                "headers": btbl.headers,
-                                "rows": btbl.rows,
-                                "caption": btbl.caption,
-                                "units": btbl.units,
-                                "unreliable": btbl.unreliable,
-                            }
-                        )
-                except Exception:
-                    pass
+                img_count, img_area = page.get_image_coverage()
+                img_ratio = min(1.0, img_area / page_area)
 
-            if not flags:
-                flags = ["ok"]
-            page_flags_map[phys_page] = flags
+                garble_hits = len(_CID_GARBLE_RE.findall(plain_text))
+                garble_ratio = garble_hits / max(1, stripped_chars)
 
-            # Extract lines with font size and bold info outside table bboxes
-            text_dict = page.get_text("dict")
-            page_lines: list[dict[str, Any]] = []
-            for block in text_dict.get("blocks", []):
-                if block.get("type") != 0:
-                    continue
-                for line in block.get("lines", []):
-                    bbox = tuple(line.get("bbox", (0, 0, 0, 0)))
-                    if _rect_overlaps_any(bbox, table_rects):
-                        continue
-                    spans = line.get("spans", [])
-                    text = "".join(s.get("text", "") for s in spans).strip()
-                    if not text:
-                        continue
-                    sizes = [float(s.get("size", 10.0)) for s in spans if s.get("text", "").strip()]
-                    bold = any(
-                        (int(s.get("flags", 0)) & 16) != 0 or "bold" in str(s.get("font", "")).lower()
-                        for s in spans
-                    )
-                    max_size = max(sizes) if sizes else 10.0
-                    all_font_sizes.append(max_size)
-                    page_lines.append(
-                        {
-                            "text": text,
-                            "bbox": [round(float(v), 2) for v in bbox],
-                            "y0": float(bbox[1]),
-                            "y1": float(bbox[3]),
-                            "font_size": max_size,
-                            "bold": bold,
-                            "page_height": float(page.rect.height),
-                        }
-                    )
-            page_lines.sort(key=lambda ln: ln["y0"])
-            raw_pages_lines.append(page_lines)
-            raw_pages_tables.append(page_tables)
+                flags: list[ExtractionFlag] = []
+                if stripped_chars < 25 and (img_count > 0 or img_ratio >= 0.25):
+                    flags.append("image_only")
+                    flagged_pages.setdefault("image_only", []).append(phys_page)
+                elif 25 <= stripped_chars < 120 and img_ratio >= 0.40:
+                    flags.append("low_text_with_image")
+                    flagged_pages.setdefault("low_text_with_image", []).append(phys_page)
+                if garble_ratio > 0.10:
+                    flags.append("garbled_encoding")
+                    flagged_pages.setdefault("garbled_encoding", []).append(phys_page)
 
-            # Detect printed page label from top/bottom margin lines
-            printed_label = None
-            margin_candidates = (page_lines[:2] + page_lines[-2:]) if page_lines else []
-            for ln in margin_candidates:
-                m = _PRINTED_PAGE_RE.search(ln["text"].strip())
-                if m:
-                    printed_label = m.group(1)
-            printed_pages[phys_page] = printed_label
+                words = [] if "image_only" in flags else page.get_words()
+                table_rects: list[BBox] = []
+                page_tables: list[dict[str, Any]] = []
+
+                if words:
+                    try:
+                        for rtbl in page.extract_ruled_tables(words):
+                            if rtbl.unreliable and "unreliable_table" not in flags:
+                                flags.append("unreliable_table")
+                                flagged_pages.setdefault("unreliable_table", []).append(phys_page)
+                            table_rects.append(rtbl.bbox)
+                            page_tables.append(
+                                {
+                                    "bbox": rtbl.bbox.as_list(),
+                                    "y0": rtbl.bbox.y0,
+                                    "y1": rtbl.bbox.y1,
+                                    "headers": rtbl.headers,
+                                    "rows": rtbl.rows,
+                                    "unreliable": rtbl.unreliable,
+                                }
+                            )
+                    except Exception:
+                        pass
+
+                    try:
+                        for btbl in detect_borderless_tables(words, phys_page, table_rects):
+                            rect = BBox(*btbl.bbox)
+                            table_rects.append(rect)
+                            if btbl.unreliable and "unreliable_table" not in flags:
+                                flags.append("unreliable_table")
+                                flagged_pages.setdefault("unreliable_table", []).append(phys_page)
+                            page_tables.append(
+                                {
+                                    "bbox": rect.as_list(),
+                                    "y0": rect.y0,
+                                    "y1": rect.y1,
+                                    "headers": btbl.headers,
+                                    "rows": btbl.rows,
+                                    "caption": btbl.caption,
+                                    "units": btbl.units,
+                                    "unreliable": btbl.unreliable,
+                                }
+                            )
+                    except Exception:
+                        pass
+
+                if not flags:
+                    flags = ["ok"]
+                page_flags_map[phys_page] = flags
+
+                page_lines = _words_to_styled_lines(words, table_rects, page.height)
+                for ln in page_lines:
+                    all_font_sizes.append(ln["font_size"])
+                raw_pages_lines.append(page_lines)
+                raw_pages_tables.append(page_tables)
+
+                # Detect printed page label from top/bottom margin lines
+                printed_label = None
+                margin_candidates = (page_lines[:2] + page_lines[-2:]) if page_lines else []
+                for ln in margin_candidates:
+                    m = _PRINTED_PAGE_RE.search(ln["text"].strip())
+                    if m:
+                        printed_label = m.group(1)
+                printed_pages[phys_page] = printed_label
+            finally:
+                page.close()
 
         # Detect repeated running headers/footers on >= 60% of pages (including 2-page PDFs)
         repeated_margins: set[str] = set()
@@ -330,7 +311,7 @@ def parse_pdf(
 
         # Assemble ordered blocks across pages with cross-page paragraph/table stitching
         blocks: list[ParsedBlock] = []
-        doc_title = (doc.metadata or {}).get("title", "").strip()
+        doc_title = doc.get_metadata_title()
         doc_version: str | None = None
         effective_date: str | None = None
 

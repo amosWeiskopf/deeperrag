@@ -1,21 +1,21 @@
 # Third-Party Notices and Licensing
 
-`deeperrag` original source code in `src/deeperrag/`, `tests/`, `scripts/`, `fixtures/`, and `eval/corpus/` is licensed under the MIT License (see `LICENSE`).
+`deeperrag` original source code in `src/deeperrag/`, `tests/`, `scripts/`, `fixtures/`, and synthetic `eval/corpus/` is licensed under the **MIT License** (see `LICENSE`).
 
-`deeperrag` depends on third-party libraries, optional extensions, public pretrained models, and benchmark datasets whose own licenses govern their use and redistribution.
+All 6 core runtime dependencies and all optional extras use permissive open-source licenses (MIT, BSD-3-Clause, or Apache-2.0), with zero AGPL, GPL, or LGPL dependencies.
 
 ## Core Runtime Dependencies (`pyproject.toml`)
 
-| Package | Author / Project | License | Notes |
+| Package | Author / Project | License | Role |
 |---|---|---|---|
-| `pymupdf` (PyMuPDF / MuPDF) | Artifex Software, Inc. | **GNU AGPL-3.0 or Artifex Commercial License** | Default PDF parser backend. Deployments using PyMuPDF are subject to AGPL-3.0 unless covered by a commercial license from Artifex Software. |
+| `pypdfium2` (PDFium) | pypdfium2-team / Google PDFium | Apache-2.0 / BSD-3-Clause | Permissive layout-aware PDF text, bounding-box, image, and vector path extraction. |
 | `fastembed` | Qdrant | Apache-2.0 | Local CPU ONNX embedding and optional reranking runtime. |
 | `httpx` | Encode OSS Ltd. | BSD-3-Clause | HTTP client for Anthropic, OpenAI-compatible, and Voyage APIs. |
 | `numpy` | NumPy Developers | BSD-3-Clause | Contiguous float32 and int8 vector operations. |
 | `pydantic` | Pydantic Services Inc. | MIT | Typed configuration and data schemas. |
 | `tiktoken` | OpenAI | MIT | Local BPE tokenization (`cl100k_base`). |
 
-Key transitive runtime packages include `onnxruntime` (Microsoft, MIT), `tokenizers` and `huggingface-hub` (Hugging Face, Apache-2.0), `certifi` (MPL-2.0), and `tqdm` (MPL-2.0 / MIT).
+Key transitive runtime packages include `onnxruntime` (Microsoft, MIT), `pillow` (HPND / MIT-CMU), `tokenizers` and `huggingface-hub` (Hugging Face, Apache-2.0), `certifi` (MPL-2.0), and `tqdm` (MPL-2.0 / MIT).
 
 ## Optional Extras (`pyproject.toml`)
 
@@ -33,12 +33,11 @@ Key transitive runtime packages include `onnxruntime` (Microsoft, MIT), `tokeniz
 
 ## Benchmark Datasets and External Filings
 
-- **FinanceBench (`eval/financebench_20_all.jsonl`, `eval/financebench_20_live30.jsonl`, and derived evaluation reports in `eval/results_financebench_*` and `eval/results_baselines_haiku55`)**:
+- **FinanceBench (evaluation results in `eval/results_financebench_*` and `eval/results_baselines_haiku55`)**:
   - Original dataset by **Patronus AI** (Pranab Islam, Anand Kannappan, Douwe Kiela, Rebecca Qian, Nino Scherrer, Bertie Vidgen, 2023, *FinanceBench: A New Benchmark for Financial Question Answering*, `arXiv:2311.11944`, `https://github.com/patronus-ai/financebench`, `https://huggingface.co/datasets/PatronusAI/financebench`).
   - Licensed under the **Creative Commons Attribution-NonCommercial 4.0 International License (CC BY-NC 4.0)** (`https://creativecommons.org/licenses/by-nc/4.0/`).
-  - **Scope carve-out**: These evaluation files are **not** covered by `deeperrag`'s MIT License; they remain subject to CC BY-NC 4.0 (non-commercial evaluation and research use only) and are excluded from built PyPI wheels and source distributions.
-  - **Modifications made**: Filtered the 150-question open-source set down to 72 questions spanning 20 filings (plus a 25-question stratified subset), resolved 1-indexed physical PDF page numbers, and added deterministic grading hints (`expected_facts` and `required_evidence`).
-  - **Source SEC PDFs**: The 20 underlying corporate 10-K, 10-Q, 8-K, and earnings PDFs are public U.S. SEC filings; they are not committed to this repository and are downloaded on demand by `scripts/setup_financebench.py`.
+  - **No dataset redistribution**: The Patronus AI dataset files (`financebench_open_source.jsonl`, `financebench_20_all.jsonl`, `financebench_20_live30.jsonl`) and public SEC EDGAR PDFs are **not** committed to this repository; `scripts/setup_financebench.py` downloads them directly from Patronus AI's GitHub on demand and applies our original grading-hint overlay (`eval/financebench_grading_patches.json`).
+  - **Scope carve-out**: Any question excerpts appearing inside committed benchmark logs (`eval/results_financebench_*`, `eval/results_baselines_haiku55`) remain subject to Patronus AI's CC BY-NC 4.0 license (non-commercial evaluation and research only) and are excluded from built PyPI wheels and source distributions. See `eval/LICENSE_FINANCEBENCH.md` for full citation details.
 
 ## Architectural References
 

@@ -7,8 +7,9 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pymupdf  # type: ignore[import-untyped]
 from PIL import Image, ImageDraw
+
+from deeperrag.eval.pdf_writer import SimplePdfDoc, SimplePdfPage, SimpleRect
 
 
 def _make_scan_png_bytes(label: str) -> bytes:
@@ -24,7 +25,7 @@ def _make_scan_png_bytes(label: str) -> bytes:
 
 
 def _draw_pdf_table(
-    page: pymupdf.Page,
+    page: SimplePdfPage,
     y_top: float,
     headers: list[str],
     rows: list[list[str]],
@@ -38,7 +39,7 @@ def _draw_pdf_table(
         x = x_left
         for c_idx, cell in enumerate(row):
             w = col_widths[c_idx]
-            rect = pymupdf.Rect(x, y, x + w, y + row_height)
+            rect = SimpleRect(x, y, x + w, y + row_height)
             fill = (0.92, 0.94, 0.96) if r_idx == 0 else None
             page.draw_rect(rect, color=(0.25, 0.25, 0.25), fill=fill, width=0.6)
             fontname = "hebo" if r_idx == 0 else "helv"
@@ -66,14 +67,14 @@ def _add_running_margins(page: pymupdf.Page, header_text: str, printed_label: st
 
 
 def _insert_wrapped_paragraphs(
-    page: pymupdf.Page,
+    page: SimplePdfPage,
     y_start: float,
     paragraphs: list[str],
     fontsize: float = 10.5,
 ) -> float:
     y = y_start
     for para in paragraphs:
-        rect = pymupdf.Rect(54, y, page.rect.width - 54, page.rect.height - 50)
+        rect = SimpleRect(54, y, page.rect.width - 54, page.rect.height - 50)
         rc = page.insert_textbox(rect, para, fontsize=fontsize, fontname="helv", align=0)
         est_lines = max(1, (len(para) // 82) + 2)
         y += est_lines * (fontsize * 1.42) + 10
@@ -84,7 +85,7 @@ def _insert_wrapped_paragraphs(
 
 def build_main_policy_pdf(out_path: Path, include_appendix_b: bool = True) -> None:
     """Builds the verbatim Main Policy PDF (page 2 Standard/Appendix B pointer, page 19 Appendix B, page 20 scan)."""
-    doc = pymupdf.open()
+    doc = SimplePdfDoc()
     toc: list[list[Any]] = []
     header = "Northwind Security Governance Manual - Confidential"
 
@@ -171,7 +172,7 @@ def build_main_policy_pdf(out_path: Path, include_appendix_b: bool = True) -> No
 
     p20 = doc.new_page()
     img_bytes = _make_scan_png_bytes("Executive Policy Approval Signatures")
-    p20.insert_image(pymupdf.Rect(30, 30, p20.rect.width - 30, p20.rect.height - 30), stream=img_bytes)
+    p20.insert_image(SimpleRect(30, 30, p20.rect.width - 30, p20.rect.height - 30), stream=img_bytes)
 
     doc.set_toc(toc)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -181,7 +182,7 @@ def build_main_policy_pdf(out_path: Path, include_appendix_b: bool = True) -> No
 
 def build_financial_table_pdf(out_path: Path) -> None:
     """Builds a multi-page financial table PDF testing headers, units, footnotes, and cross-page stitching."""
-    doc = pymupdf.open()
+    doc = SimplePdfDoc()
     header = "Northwind Annual Financial Summary"
 
     p1 = doc.new_page()
@@ -357,7 +358,7 @@ def _build_multi_page_domain_pdf(
     add_scanned_page: bool = False,
 ) -> None:
     """Helper producing realistic multi-page PDFs with bookmarks, margins, tables, and optional scan."""
-    doc = pymupdf.open()
+    doc = SimplePdfDoc()
     toc: list[list[Any]] = []
     page_num = 1
 
@@ -400,7 +401,7 @@ def _build_multi_page_domain_pdf(
     if add_scanned_page:
         pg = doc.new_page()
         pg.insert_image(
-            pymupdf.Rect(30, 30, pg.rect.width - 30, pg.rect.height - 30),
+            SimpleRect(30, 30, pg.rect.width - 30, pg.rect.height - 30),
             stream=_make_scan_png_bytes(f"{doc_title} Archival Addendum"),
         )
 

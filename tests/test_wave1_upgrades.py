@@ -6,7 +6,8 @@ import io
 import json
 from pathlib import Path
 
-import pymupdf  # type: ignore[import-untyped]
+from deeperrag.eval.pdf_writer import SimplePdfDoc
+from deeperrag.ingest.pdf_backend import PdfBackendDoc
 import pytest
 
 from deeperrag.cards import select_document_route
@@ -36,7 +37,7 @@ def _make_cfg(db_path: Path) -> AppConfig:
 
 def _build_borderless_sec_pdf(out_path: Path, company: str, year_a: int, year_b: int, values: list[list[str]]) -> None:
     """Creates a genuine borderless SEC-style financial table PDF with zero drawn lines or rectangles."""
-    doc = pymupdf.open()
+    doc = SimplePdfDoc()
     page = doc.new_page()
     page.insert_text((54, 64), f"{company} Form 10-K Annual Report {year_b}", fontsize=17, fontname="hebo")
     page.insert_text((54, 92), f"Fiscal Year Ended December 31, {year_b}", fontsize=10.5, fontname="helv")
@@ -145,9 +146,13 @@ def test_borderless_pdf_table_extraction_row_indexing_and_bbox(tmp_path: Path) -
         ],
     )
     # Confirm the PDF truly has zero drawn vector lines or borders
-    raw_doc = pymupdf.open(str(pdf_path))
+    raw_doc = PdfBackendDoc(pdf_path)
     try:
-        assert len(raw_doc[0].get_drawings()) == 0
+        raw_page = raw_doc.get_page(0)
+        try:
+            assert raw_page.get_path_count() == 0
+        finally:
+            raw_page.close()
     finally:
         raw_doc.close()
 

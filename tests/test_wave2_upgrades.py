@@ -424,7 +424,7 @@ def test_docling_v2_ocr_integration_and_table_recovery(tmp_path: Path, monkeypat
     """Verifies Docling v2.0 PdfPipelineOptions/PdfFormatOption selective scanned-page OCR and table parsing."""
     import sys
     import types
-    import pymupdf
+    from deeperrag.ingest.pdf_backend import PdfBackendDoc
 
     from deeperrag.eval.corpus_builder import build_main_policy_pdf
 
@@ -471,7 +471,7 @@ def test_docling_v2_ocr_integration_and_table_recovery(tmp_path: Path, monkeypat
             self.format_options = format_options or {}
 
         def convert(self, source: str):
-            sub_doc = pymupdf.open(source)
+            sub_doc = PdfBackendDoc(source)
             page_cnt = len(sub_doc)
             sub_doc.close()
             pdf_opt = self.format_options[_FakeInputFormat.PDF]

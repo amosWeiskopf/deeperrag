@@ -6,10 +6,10 @@ import json
 from pathlib import Path
 from typing import Any
 
-import pymupdf  # type: ignore[import-untyped]
+from deeperrag.eval.pdf_writer import SimplePdfDoc, SimplePdfPage, SimpleRect
 
 
-def _add_margins(page: pymupdf.Page, header: str, page_num: int) -> None:
+def _add_margins(page: SimplePdfPage, header: str, page_num: int) -> None:
     page.insert_text((54, 28), header, fontsize=8.5, fontname="helv", color=(0.45, 0.45, 0.45))
     page.insert_text(
         (54, page.rect.height - 24),
@@ -29,7 +29,7 @@ def _build_borderless_filing_pdf(
     commentary_note: str,
 ) -> None:
     """Builds a 4-page borderless SEC-style annual filing PDF with zero table ruling lines."""
-    doc = pymupdf.open()
+    doc = SimplePdfDoc()
     header = f"{company} Form 10-K Annual Report {filing_year}"
     toc: list[list[Any]] = []
 
@@ -65,7 +65,7 @@ def _build_borderless_filing_pdf(
     ]
     y = 104.0
     for para in body_lines:
-        rect = pymupdf.Rect(54, y, p2.rect.width - 54, p2.rect.height - 60)
+        rect = SimpleRect(54, y, p2.rect.width - 54, p2.rect.height - 60)
         p2.insert_textbox(rect, para, fontsize=10.0, fontname="helv")
         y += 66.0
 
@@ -102,7 +102,7 @@ def _build_borderless_filing_pdf(
     _add_margins(p4, header, 4)
     p4.insert_text((54, 70), "Item 9A: Controls and Procedures", fontsize=14, fontname="hebo")
     toc.append([1, "Item 9A: Controls and Procedures", 4])
-    rect = pymupdf.Rect(54, 104, p4.rect.width - 54, p4.rect.height - 60)
+    rect = SimpleRect(54, 104, p4.rect.width - 54, p4.rect.height - 60)
     p4.insert_textbox(
         rect,
         f"Internal controls over financial reporting for {company} were evaluated as of December 31, {filing_year} "

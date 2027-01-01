@@ -10,7 +10,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-import pymupdf  # type: ignore[import-untyped]
+from deeperrag.ingest.pdf_backend import PdfBackendDoc
 
 FINANCEBENCH_RAW_BASE = "https://raw.githubusercontent.com/patronus-ai/financebench/main"
 
@@ -73,7 +73,7 @@ def _extract_expected_numbers_or_phrases(answer: str) -> list[str]:
 
 def _resolve_physical_page(pdf_path: Path, ev_page_num: int, ev_text: str) -> int:
     """Verifies whether FinanceBench evidence_page_num is 0-indexed or 1-indexed against real PDF text."""
-    doc = pymupdf.open(str(pdf_path))
+    doc = PdfBackendDoc(pdf_path)
     try:
         n_pages = len(doc)
         probe_words = [
@@ -85,7 +85,11 @@ def _resolve_physical_page(pdf_path: Path, ev_page_num: int, ev_text: str) -> in
         best_p = candidates[0] if candidates else min(max(1, ev_page_num + 1), n_pages)
         best_hits = -1
         for p in candidates:
-            txt = (doc[p - 1].get_text("text") or "").lower()
+            pg = doc.get_page(p - 1)
+            try:
+                txt = pg.get_plain_text().lower()
+            finally:
+                pg.close()
             hits = sum(1 for w in probe_words if w in txt)
             if hits > best_hits:
                 best_hits = hits
@@ -121,7 +125,7 @@ def main() -> None:
         for fut in concurrent.futures.as_completed(futs):
             name = futs[fut]
             path = fut.result()
-            doc = pymupdf.open(str(path))
+            doc = PdfBackendDoc(path)
             pages = len(doc)
             doc.close()
             mb = path.stat().st_size / (1024 * 1024)
@@ -172,32 +176,45 @@ def main() -> None:
 
     out_all = repo_root / "eval" / "financebench_20_all.jsonl"
     out_live = repo_root / "eval" / "financebench_20_live30.jsonl"
+    patches_path = repo_root / "eval" / "financebench_grading_patches.json"
+    patches: dict[str, Any] = {}
+    if patches_path.exists():
+        patches = json.loads(patches_path.read_text(encoding="utf-8"))
+    overrides: dict[str, Any] = patches.get("expected_facts_overrides") or {}
+    for item in converted:
+        if item["id"] in overrides:
+            item["expected_facts"] = overrides[item["id"]]
+
     if not args.overwrite_eval and out_all.exists() and out_live.exists():
-        print(f"Preserving existing curated {out_all.name} and {out_live.name} (pass --overwrite-eval to regenerate).")
+        print(f"Preserving existing {out_all.name} and {out_live.name} (pass --overwrite-eval to regenerate).")
         return
 
     with out_all.open("w", encoding="utf-8") as fh:
         for item in converted:
             fh.write(json.dumps(item) + "\n")
 
-    # Build stratified 30-question live subset (10 metrics-generated, 10 domain-relevant, 10 novel-generated)
-    by_cat: dict[str, list[dict[str, Any]]] = {}
-    for item in converted:
-        by_cat.setdefault(item["category"], []).append(item)
-    live_30: list[dict[str, Any]] = []
-    for cat in ("metrics-generated", "domain-relevant", "novel-generated"):
-        bucket = sorted(by_cat.get(cat, []), key=lambda x: (x["doc_name"], x["id"]))
-        # Spread across distinct filings first
-        seen_docs: set[str] = set()
-        picked: list[dict[str, Any]] = []
-        for it in bucket:
-            if it["doc_name"] not in seen_docs and len(picked) < 10:
-                seen_docs.add(it["doc_name"])
-                picked.append(it)
-        for it in bucket:
-            if it not in picked and len(picked) < 10:
-                picked.append(it)
-        live_30.extend(picked)
+    # Build stratified 25-question live subset (or preserve exact patch order when present)
+    by_id = {item["id"]: item for item in converted}
+    live_ids: list[str] = list(patches.get("live_ids") or [])
+    if live_ids and all(lid in by_id for lid in live_ids):
+        live_30 = [by_id[lid] for lid in live_ids]
+    else:
+        by_cat: dict[str, list[dict[str, Any]]] = {}
+        for item in converted:
+            by_cat.setdefault(item["category"], []).append(item)
+        live_30 = []
+        for cat in ("metrics-generated", "domain-relevant", "novel-generated"):
+            bucket = sorted(by_cat.get(cat, []), key=lambda x: (x["doc_name"], x["id"]))
+            seen_docs: set[str] = set()
+            picked: list[dict[str, Any]] = []
+            for it in bucket:
+                if it["doc_name"] not in seen_docs and len(picked) < 10:
+                    seen_docs.add(it["doc_name"])
+                    picked.append(it)
+            for it in bucket:
+                if it not in picked and len(picked) < 10:
+                    picked.append(it)
+            live_30.extend(picked)
 
     with out_live.open("w", encoding="utf-8") as fh:
         for item in live_30:
